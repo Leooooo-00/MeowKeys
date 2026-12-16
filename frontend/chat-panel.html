@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Meow</title>
+    <link rel="stylesheet" href="/assets/apple-theme.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        color: var(--apple-ink);
+        font-family: var(--apple-font);
+        font-size: 13px;
+        font-weight: 400;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+      .shell {
+        position: relative;
+        width: 100%;
+        height: 100vh;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        border-radius: var(--radius-lg);
+        background: var(--apple-glass-light);
+        backdrop-filter: saturate(180%) blur(20px);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        border: 1px solid var(--apple-hairline);
+        box-shadow: none;
+        overflow: hidden;
+      }
+      .shell-inner {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--apple-hairline);
+        background: rgba(255, 255, 255, 0.5);
+        cursor: grab;
+        gap: 8px;
+      }
+      .head:active {
+        cursor: grabbing;
+      }
+      .head-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .head h1 {
+        margin: 0;
+        font-family: var(--apple-font-display);
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+      }
+      .head-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .af-icon-btn {
+        border: 1px solid var(--apple-hairline);
+        background: var(--apple-pearl);
+        color: var(--apple-ink-80);
+        border-radius: var(--radius-pill);
+        height: 26px;
+        padding: 0 11px;
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 400;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+      }
+      #btn-close {
+        width: 26px;
+        padding: 0;
+        border: none;
+        background: var(--apple-chip-gray);
+        color: var(--apple-ink);
+      }
+      #btn-close:hover {
+        background: rgba(210, 210, 215, 0.92);
+        color: var(--apple-ink);
+      }
+      .af-icon-btn:hover {
+        background: #f0f0f3;
+      }
+      .af-icon-btn:active {
+        transform: scale(0.95);
+      }
+      .af-icon-btn.active {
+        background: var(--apple-primary);
+        color: #ffffff;
+        border-color: transparent;
+      }
+      .af-icon-btn:focus-visible {
+        outline: 2px solid var(--apple-focus);
+        outline-offset: 2px;
+      }
+      /* Collapsible LLM API Settings Drawer */
+      .settings-drawer {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--apple-hairline);
+        background: rgba(255, 255, 255, 0.72);
+      }
+      .settings-drawer.open {
+        display: flex;
+      }
+      .preset-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+      }
+      .preset-btn {
+        border: 1px solid var(--apple-hairline);
+        background: var(--apple-canvas);
+        color: var(--apple-ink);
+        border-radius: var(--radius-pill);
+        padding: 3px 10px;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 400;
+        cursor: pointer;
+        transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+      }
+      .preset-btn:hover {
+        background: var(--apple-primary);
+        color: #ffffff;
+        border-color: transparent;
+      }
+      .preset-btn:active {
+        transform: scale(0.95);
+      }
+      .field-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .field-row label {
+        width: 58px;
+        flex-shrink: 0;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--apple-muted);
+      }
+      .field-row input,
+      .field-row textarea {
+        flex: 1;
+        min-width: 0;
+        background: var(--apple-canvas);
+        color: var(--apple-ink);
+        border: 1px solid var(--apple-hairline);
+        border-radius: var(--radius-sm);
+        padding: 5px 8px;
+        font-family: inherit;
+        font-size: 12px;
+        user-select: text;
+      }
+      /* Scrollable Message List */
+      .chat-messages {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .chat-empty {
+        margin: auto;
+        text-align: center;
+        color: var(--apple-muted);
+        font-size: 12.5px;
+        line-height: 1.7;
+        padding: 16px;
+      }
+      .msg-row {
+        display: flex;
+        flex-direction: column;
+        max-width: 84%;
+      }
+      .msg-row.user {
+        align-self: flex-end;
+        align-items: flex-end;
+      }
+      .msg-row.assistant {
+        align-self: flex-start;
+        align-items: flex-start;
+      }
+      .msg-bubble {
+        padding: 9px 13px;
+        border-radius: 16px;
+        font-size: 13.5px;
+        line-height: 1.48;
+        letter-spacing: -0.01em;
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: text;
+      }
+      .typing-bubble { display: inline-flex; align-items: center; gap: 4px; min-width: 42px; min-height: 28px; transform-origin: 0 65%; animation: typing-expand 460ms cubic-bezier(.16,1.25,.35,1) both; }
+      .typing-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--apple-muted); opacity: 0; animation: typing-bounce 900ms ease-in-out 420ms infinite; }
+      .typing-dot:nth-child(2) { animation-delay: 540ms; }
+      .typing-dot:nth-child(3) { animation-delay: 660ms; }
+      .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+      @keyframes typing-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-4px); opacity: 1; } }
+      @keyframes typing-expand { 0% { opacity: 0; transform: scale(.28,.72); } 68% { opacity: 1; transform: scale(1.06,1.05); } 100% { opacity: 1; transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { .typing-bubble, .typing-dot { animation: none; opacity: 1; } }
+      .msg-row.user .msg-bubble {
+        background: var(--apple-primary);
+        color: #ffffff;
+        border: none;
+        border-bottom-right-radius: 5px;
+      }
+      .msg-row.assistant .msg-bubble {
+        background: var(--apple-canvas);
+        color: var(--apple-ink);
+        border: 1px solid var(--apple-hairline);
+        border-bottom-left-radius: 5px;
+      }
+      .msg-row.error .msg-bubble {
+        background: rgba(254, 242, 242, 0.95);
+        color: #b91c1c;
+        border: 1px solid rgba(239, 68, 68, 0.28);
+      }
+      .field-row input:focus,
+      .field-row textarea:focus {
+        outline: 2px solid var(--apple-focus);
+        outline-offset: -1px;
+      }
+      .settings-drawer.open { overflow-y: auto; min-height: 0; }
+    </style>
+    <link rel="stylesheet" href="/assets/chat-prompt.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <div class="shell-inner">
+        <header class="head" data-tauri-drag-region>
+          <div class="head-left" data-tauri-drag-region>
+            <h1 data-tauri-drag-region>Meow</h1>
+          </div>
+          <div class="head-actions">
+            <button class="af-icon-btn" id="btn-clear" title="清空对话记录">清空</button>
+            <button class="af-icon-btn" id="btn-close" title="隐藏窗口">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <section class="settings-drawer" id="ai-settings-drawer">
+          <div class="preset-row">
+            <span style="font-size:11px;font-weight:700;color:var(--muted);">快捷预设：</span>
+            <button class="preset-btn" data-preset="deepseek">DeepSeek</button>
+            <button class="preset-btn" data-preset="qwen">通义千问</button>
+            <button class="preset-btn" data-preset="openai">OpenAI</button>
+            <button class="preset-btn" data-preset="ollama">Ollama 本地</button>
+          </div>
+          <div class="field-row">
+            <label for="ai-base">接口地址</label>
+            <input id="ai-base" type="text" placeholder="https://api.openai.com/v1" />
+          </div>
+          <div class="field-row">
+            <label for="ai-key">API Key</label>
+            <input id="ai-key" type="password" placeholder="sk-... (本地 Ollama 可留空)" />
+          </div>
+          <div class="field-row">
+            <label for="ai-model">模型名称</label>
+            <input id="ai-model" type="text" placeholder="gpt-4o-mini" />
+          </div>
+          <div class="field-row">
+            <label for="ai-sys">人设提示</label>
+            <input id="ai-sys" type="text" placeholder="小猫人设提示词" />
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;">
+            <button class="af-icon-btn active" id="btn-save-ai" style="height:26px;padding:0 12px;">保存配置</button>
+          </div>
+        </section>
+
+        <main class="chat-messages" id="chat-messages"></main>
+
+        <footer class="u452">
+          <div class="u452-box">
+            <i class="u452-glow" aria-hidden="true"></i>
+            <textarea id="chat-input" class="u452-ta" rows="1" aria-label="对话输入" placeholder="问点什么吧…" title="Enter 发送，Shift+Enter 换行" spellcheck="false"></textarea>
+            <input type="file" hidden accept="text/*,.md,.json,.csv,.log,.js,.ts,.py,.rs" />
+            <div class="u452-bar">
+              <button type="button" class="u452-add" aria-label="导入文本文件" title="将文本文件内容添加到草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button type="button" class="u452-md" aria-label="配置模型" aria-controls="ai-settings-drawer" aria-expanded="false"><span class="u452-mv"><b>未配置</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+              <button type="button" id="btn-send" class="u452-send" aria-label="发送" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6 11l6-6 6 6"/></svg><i class="u452-sq" aria-hidden="true"></i></button>
+            </div>
+          </div>
+          <p class="u452-live" role="status"></p>
+        </footer>
+      </div>
+    </div>
+    <script type="module" src="/assets/chat-panel.js?v=131"></script>
+  </body>
+</html>

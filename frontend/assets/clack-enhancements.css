@@ -1,0 +1,568 @@
+.clack-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 564px;
+  height: 480px;
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* Apple-style frosted-glass Media Bar above the cat */
+.clack-music-bar {
+  position: fixed;
+  top: 6px;
+  left: 248px;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 230px;
+  max-width: 340px;
+  padding: 5px 10px;
+  background: rgba(var(--bar-tint-rgb, 245, 245, 247), var(--bar-opacity, 0.78));
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  color: var(--apple-ink, #1d1d1f);
+  border: 1px solid var(--bar-border, rgba(0, 0, 0, 0.08));
+  border-radius: 14px;
+  box-shadow: 0 8px 24px var(--bar-shadow, rgba(0, 0, 0, 0.12));
+  font-family: var(--apple-font);
+  font-size: 11px;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  z-index: 30;
+  pointer-events: auto;
+  transition: background 300ms ease, border-color 300ms ease, box-shadow 300ms ease;
+}
+
+.clack-music-bar.visible {
+  display: flex;
+}
+
+/* Adaptive smooth GPU-composited scrolling lyrics between top music bar and cat */
+.clack-float-lyrics {
+  position: fixed;
+  top: 58px;
+  left: 248px;
+  transform: translateX(-50%);
+  width: 390px;
+  height: 52px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 25;
+  display: none;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 72%, transparent 100%);
+  font-family: "Microsoft YaHei", "微软雅黑", sans-serif;
+}
+
+.clack-float-lyrics.visible {
+  display: block;
+}
+
+.clack-float-lyrics.bar-hidden {
+  top: 40px;
+}
+
+.clack-float-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.clack-float-list.no-anim {
+  transition: none;
+}
+
+.clack-lrc-row {
+  height: 26px;
+  line-height: 26px;
+  width: 100%;
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  opacity: 0.56;
+  transform: scale(0.82);
+  transform-origin: center center;
+  transition:
+    transform 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 480ms ease,
+    color 280ms ease,
+    text-shadow 280ms ease;
+}
+
+.clack-lrc-row.active {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.clack-lrc-row.passed {
+  opacity: 0.16;
+  transform: scale(0.8);
+}
+
+.clack-lrc-inner {
+  display: inline-block;
+  will-change: transform;
+}
+
+.clack-lrc-inner.marquee {
+  animation: clackLyricMarquee 6.5s linear 0.6s infinite alternate;
+}
+
+@keyframes clackLyricMarquee {
+  0%, 15% {
+    transform: translateX(0);
+  }
+  85%, 100% {
+    transform: translateX(var(--marquee-shift, 0px));
+  }
+}
+
+.clack-float-lyrics.theme-dark .clack-lrc-row {
+  color: #ffffff;
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.78),
+    0 0 14px rgba(0, 0, 0, 0.45);
+}
+
+.clack-float-lyrics.theme-light .clack-lrc-row {
+  color: #111318;
+  text-shadow:
+    0 1px 6px rgba(255, 255, 255, 0.94),
+    0 0 12px rgba(255, 255, 255, 0.7);
+}
+
+.clack-music-cover {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: rgba(29, 29, 31, 0.75);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  font-size: 15px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: transform 150ms ease;
+}
+
+.clack-music-cover:hover {
+  transform: scale(1.06);
+}
+
+.clack-music-cover:active {
+  transform: scale(0.95);
+}
+
+.clack-music-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.clack-music-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  max-width: 205px;
+  flex: 1;
+}
+
+.clack-music-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.clack-music-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.15;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--apple-muted, #6e6e73);
+}
+
+.clack-music-prog {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  background: var(--bar-track, rgba(15, 17, 21, 0.14));
+  border-radius: 2px;
+  overflow: visible;
+  cursor: pointer;
+  transition: height 120ms ease, background-color 300ms ease;
+}
+
+.clack-music-prog::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+.clack-music-prog:hover {
+  height: 4.5px;
+}
+
+.clack-music-prog-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--bar-accent, #0066cc);
+  border-radius: 2px;
+  transition: width 150ms linear, background-color 300ms ease;
+}
+
+.clack-music-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.clack-music-wave-bar {
+  width: 2.5px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--bar-accent, #0066cc);
+  opacity: 0.85;
+  transition: height 70ms linear, background-color 300ms ease;
+}
+
+.clack-music-bar:hover .clack-music-wave {
+  display: none;
+}
+
+.clack-music-btns {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.clack-music-bar:hover .clack-music-btns {
+  display: flex;
+}
+
+.clack-mbtn {
+  border: none;
+  background: var(--bar-btn-bg, rgba(0, 0, 0, 0.06));
+  color: var(--apple-ink, #1d1d1f);
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.clack-mbtn:hover {
+  background: var(--bar-accent, #0066cc);
+  color: #ffffff;
+}
+
+.clack-mbtn:active {
+  transform: scale(0.95);
+}
+
+/* Unified Apple floating-sticky-bar pill HUD placed snugly below the keyboard */
+.clack-hud {
+  position: fixed;
+  top: 396px;
+  left: 248px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  z-index: 30;
+  pointer-events: auto;
+  opacity: 0.9;
+  transition: opacity 0.2s ease, background 0.25s ease, border-color 0.25s ease;
+}
+
+.clack-hud.theme-light {
+  background: rgba(245, 245, 247, 0.84);
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+.clack-hud.theme-dark {
+  background: rgba(39, 39, 41, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+body:hover .clack-hud,
+.clack-hud.open {
+  opacity: 1;
+}
+
+.clack-pill-btn {
+  border: none;
+  background: transparent;
+  color: var(--apple-ink, #1d1d1f);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  padding: 0 11px;
+  border-radius: 9999px;
+  cursor: pointer;
+  font-family: var(--apple-font);
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.clack-hud.theme-dark .clack-pill-btn {
+  color: #ffffff;
+}
+
+.clack-hud.theme-dark .clack-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.clack-hud.theme-light .clack-pill-btn {
+  color: var(--apple-ink, #1d1d1f);
+}
+
+.clack-hud.theme-light .clack-pill-btn:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.clack-pill-btn:active {
+  transform: scale(0.95);
+}
+
+.clack-toast {
+  position: fixed;
+  top: 128px;
+  left: 292px;
+  max-width: 136px;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
+  transform: translateX(-6px);
+  background: rgba(29, 29, 31, 0.86);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  padding: 7px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  font-family: var(--apple-font);
+}
+
+.clack-toast.show {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* Browser-only fallback frosted-glass drawer */
+.clack-drawer {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  bottom: 42px;
+  width: 248px;
+  background: rgba(245, 248, 252, 0.72);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  color: #0f1115;
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  border-radius: 6px;
+  z-index: 50;
+  display: none;
+  flex-direction: column;
+  font-family: 'Segoe UI Variable Text', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  font-size: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+
+.clack-drawer.open {
+  display: flex;
+}
+
+.clack-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(15, 17, 21, 0.1);
+}
+
+.clack-drawer-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(15, 17, 21, 0.08);
+}
+
+.clack-tab {
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.36);
+  color: #0f1115;
+  padding: 3px 7px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.clack-tab.active {
+  background: rgba(15, 17, 21, 0.78);
+  color: #ffffff;
+}
+
+.clack-drawer-body {
+  padding: 10px 12px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.clack-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.clack-stat-box {
+  background: rgba(255, 255, 255, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 4px;
+  padding: 7px 8px;
+}
+
+.clack-stat-val {
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f1115;
+}
+
+.clack-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(15, 17, 21, 0.08);
+  gap: 6px;
+}
+
+.clack-row select,
+.clack-row input[type='number'] {
+  background: rgba(255, 255, 255, 0.55);
+  color: #0f1115;
+  border: 1px solid rgba(15, 17, 21, 0.18);
+  border-radius: 3px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.clack-row select option {
+  background: #f8fafc;
+  color: #0f1115;
+}
+
+.clack-btn {
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  background: rgba(255, 255, 255, 0.38);
+  color: #0f1115;
+  border-radius: 3px;
+  padding: 4px 9px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.clack-btn.primary {
+  background: rgba(15, 17, 21, 0.78);
+  color: #ffffff;
+}
+
+/* Apple frosted-glass capsule proactive speech bubble */
+.clack-speech-bubble {
+  position: fixed;
+  left: 14px;
+  top: 112px;
+  max-width: 176px;
+  padding: 8px 11px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  color: var(--apple-ink, #1d1d1f);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  font-family: var(--apple-font);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  pointer-events: none;
+  z-index: 28;
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+  transition:
+    opacity 240ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.clack-speech-bubble.visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.clack-speech-text {
+  transition: opacity 180ms ease;
+}
+
+.clack-speech-text.swap {
+  opacity: 0.2;
+}
+
+/* v1.0.2 墨水开关：桌宠抽屉内尺寸略小 */
+.clack-row .mk-ink { --ink-h: 18px; }

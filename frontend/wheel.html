@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>MeowKeys · 窗口切换</title>
+  <link rel="stylesheet" href="/assets/apple-theme.css">
+  <style>
+    * { box-sizing: border-box; cursor: none; }
+    html, body { margin: 0; overflow: hidden; background: transparent; }
+    body { user-select: none; color: var(--ink); font: 400 2.8vmin/1.4 var(--apple-font); -webkit-font-smoothing: antialiased; }
+    :root {
+      --ink: #1d1d1f;
+      --ink-active: #111111;
+      --ink-muted: #6e6e73;
+      --glass-base: rgba(245, 245, 247, 0.54);
+      --glass-mid: rgba(245, 245, 247, 0.36);
+      --glass-edge: rgba(245, 245, 247, 0.14);
+      --glass-center: rgba(245, 245, 247, 0.66);
+      --glass-hi-1: rgba(255, 255, 255, 0.42);
+      --glass-hi-2: rgba(255, 255, 255, 0.28);
+      --sector-stroke: rgba(255, 255, 255, 0.45);
+      --flow-stroke: rgba(255, 255, 255, 0.85);
+      --flow-shadow: rgba(255, 255, 255, 0.38);
+      --center-hi-1: rgba(255, 255, 255, 0.72);
+      --center-hi-2: rgba(255, 255, 255, 0.32);
+      --center-inset-1: rgba(255, 255, 255, 0.68);
+      --center-inset-2: rgba(255, 255, 255, 0.4);
+      --center-drop: rgba(0, 0, 0, 0.08);
+      --text-shadow: 0 0 3px white, 0 0 7px white, 0 1px 2px #fff;
+      --text-shadow-active: 0 0 3px white, 0 0 6px white, 0 0 10px rgba(255, 255, 255, 0.9);
+      --center-text-shadow: 0 .3vmin 1vmin rgba(255, 255, 255, 0.68);
+    }
+    :root[data-theme="dark"] {
+      --ink: #f5f5f7;
+      --ink-active: #ffffff;
+      --ink-muted: rgba(245, 245, 247, 0.72);
+      --glass-base: rgba(28, 28, 30, 0.62);
+      --glass-mid: rgba(28, 28, 30, 0.44);
+      --glass-edge: rgba(28, 28, 30, 0.18);
+      --glass-center: rgba(28, 28, 30, 0.76);
+      --glass-hi-1: rgba(255, 255, 255, 0.14);
+      --glass-hi-2: rgba(255, 255, 255, 0.08);
+      --sector-stroke: rgba(255, 255, 255, 0.16);
+      --flow-stroke: rgba(255, 255, 255, 0.42);
+      --flow-shadow: rgba(0, 0, 0, 0.28);
+      --center-hi-1: rgba(255, 255, 255, 0.18);
+      --center-hi-2: rgba(255, 255, 255, 0.08);
+      --center-inset-1: rgba(255, 255, 255, 0.22);
+      --center-inset-2: rgba(255, 255, 255, 0.1);
+      --center-drop: rgba(0, 0, 0, 0.28);
+      --text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+      --text-shadow-active: 0 1px 6px rgba(0, 0, 0, 0.85);
+      --center-text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    }
+    main {
+      position: relative; width: 100vmin; height: 100vmin;
+      --light-x: 32%; --light-y: 18%;
+    }
+    /* The atmosphere fades independently of the two glass surfaces and labels. */
+    .glass {
+      position: absolute; inset: 0;
+      mask-image: radial-gradient(circle closest-side, black 38%, #000d 60%, #0009 74%, #0003 87%, transparent 100%);
+      background:
+        radial-gradient(circle at var(--light-x) var(--light-y), var(--glass-hi-1), transparent 37%),
+        radial-gradient(ellipse at 24% 21%, var(--glass-hi-2), transparent 54%),
+        radial-gradient(circle closest-side, var(--glass-base) 18%, var(--glass-mid) 62%, var(--glass-edge) 84%, transparent 100%);
+      backdrop-filter: blur(22px) saturate(145%);
+      -webkit-backdrop-filter: blur(22px) saturate(145%);
+    }
+    svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #sectors path {
+      fill: url(#frost); stroke: var(--sector-stroke); stroke-width: 1;
+      transition: stroke 150ms ease;
+    }
+    :root[data-theme="dark"] #sectors path {
+      fill: url(#frost-dark);
+    }
+    #flow {
+      opacity: 0; pointer-events: none;
+      transition: opacity 110ms ease;
+      transform-origin: 240px 240px; transform-box: view-box;
+      fill: url(#shine); stroke: var(--flow-stroke);
+      filter: drop-shadow(0 0 6px var(--flow-shadow));
+    }
+    :root[data-theme="dark"] #flow {
+      fill: url(#shine-dark);
+    }
+    #flow.visible { opacity: 1; }
+    .item {
+      position: absolute; translate: -50% -50%; text-align: center;
+      text-shadow: var(--text-shadow);
+    }
+    .caption { transition: color 120ms, text-shadow 150ms; }
+    .item.active .caption { color: var(--ink-active); text-shadow: var(--text-shadow-active); }
+    .icon {
+      display: grid; grid-template: 100% / 100%; place-items: center;
+      width: 8vmin; height: 8vmin; margin: 0 auto 1vmin; font-size: 5vmin; font-weight: 650;
+    }
+    .icon img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .caption { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    section {
+      position: absolute; inset: 31%; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1.4vmin;
+      padding: 3.4vmin; text-align: center; border-radius: 50%;
+      background:
+        radial-gradient(ellipse 55% 29% at var(--light-x) 0%, var(--center-hi-1), transparent),
+        radial-gradient(ellipse 58% 25% at 66% 104%, var(--center-hi-2), transparent),
+        radial-gradient(circle at 50% 46%, var(--glass-center) 22%, var(--glass-base) 62%, var(--glass-mid) 88%);
+      box-shadow: inset .5vmin .7vmin 1.8vmin var(--center-inset-1), inset -.3vmin -.6vmin 1.4vmin var(--center-inset-2),
+        0 2vmin 6vmin var(--center-drop);
+      text-shadow: var(--center-text-shadow);
+    }
+    strong { font-family: var(--apple-font-display); font-size: 3.7vmin; font-weight: 600; letter-spacing: -0.02em; display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+    small { color: var(--ink-muted); font-size: 2.6vmin; font-weight: 400; }
+    @media (prefers-reduced-motion: reduce) { #sectors path, #flow, .caption { transition: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="glass" aria-hidden="true">
+      <svg viewBox="0 0 480 480">
+        <defs>
+          <radialGradient id="frost" gradientUnits="userSpaceOnUse" cx="240" cy="240" r="240">
+            <stop offset=".45" stop-color="white" stop-opacity=".22"/>
+            <stop offset=".65" stop-color="white" stop-opacity=".08"/>
+            <stop offset="1" stop-color="white" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="shine" gradientUnits="userSpaceOnUse" cx="240" cy="240" r="240">
+            <stop offset=".44" stop-color="white" stop-opacity=".78"/>
+            <stop offset=".62" stop-color="white" stop-opacity=".46"/>
+            <stop offset=".86" stop-color="white" stop-opacity=".18"/>
+            <stop offset="1" stop-color="white" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="frost-dark" gradientUnits="userSpaceOnUse" cx="240" cy="240" r="240">
+            <stop offset=".45" stop-color="#1c1c1e" stop-opacity=".28"/>
+            <stop offset=".65" stop-color="#1c1c1e" stop-opacity=".14"/>
+            <stop offset="1" stop-color="#1c1c1e" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="shine-dark" gradientUnits="userSpaceOnUse" cx="240" cy="240" r="240">
+            <stop offset=".44" stop-color="white" stop-opacity=".28"/>
+            <stop offset=".62" stop-color="white" stop-opacity=".16"/>
+            <stop offset=".86" stop-color="white" stop-opacity=".06"/>
+            <stop offset="1" stop-color="white" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <g id="sectors"></g>
+        <path id="flow"/>
+      </svg>
+    </div>
+    <div id="items"></div>
+    <section><strong></strong><small hidden></small></section>
+  </main>
+  <script type="module" src="/assets/wheel.js?v=148"></script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MeowKeys · 灵动岛</title>
+    <link rel="stylesheet" href="/assets/apple-theme.css?v=135" />
+    <link rel="stylesheet" href="/assets/island.css?v=145" />
+  </head>
+  <body>
+    <div class="u459">
+      <div class="u459-at">
+        <div class="u459-i is-paused">
+          <button type="button" class="u459-tap" aria-expanded="false"></button>
+
+          <!-- Music collapsed -->
+          <div class="u459-v u459-cp" data-v="mc">
+            <span class="u459-art" aria-hidden="true"><img id="isl-cover-sm" alt="" /></span>
+            <span class="u459-mmini" id="isl-mini-title">MeowKeys</span>
+            <span class="u459-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          </div>
+
+          <!-- Music expanded -->
+          <div class="u459-v u459-mx" data-v="me">
+            <div class="u459-mt">
+              <span class="u459-art is-lg" aria-hidden="true"><img id="isl-cover-lg" alt="" /></span>
+              <span class="u459-mi">
+                <b class="u459-song">等待播放</b>
+                <small class="u459-artist">打开音乐软件即可同步</small>
+              </span>
+              <span class="u459-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="u459-pg" aria-hidden="true">
+              <small class="u459-p0">0:00</small>
+              <span class="u459-bar" id="isl-seek" title="点击跳转进度"><i></i></span>
+              <small class="u459-p1">-0:00</small>
+            </div>
+            <div class="u459-ctl">
+              <button type="button" data-a="prev" aria-label="上一首">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-fl" d="M3.5 6.6v10.8c0 .6.6.9 1.1.6l7.4-5.2v4.6c0 .6.6.9 1.1.6l7.6-5.4c.4-.3.4-.9 0-1.2L13.1 6c-.5-.3-1.1 0-1.1.6v4.6L4.6 6c-.5-.3-1.1 0-1.1.6Z"/></svg>
+              </button>
+              <button type="button" data-a="play" class="is-big" aria-label="播放 / 暂停">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-fl" d="M8 5.6v12.8c0 .6.6.9 1.1.6l9.9-6.4c.5-.3.5-.9 0-1.2L9.1 5c-.5-.3-1.1 0-1.1.6Z"/></svg>
+              </button>
+              <button type="button" data-a="next" aria-label="下一首">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-fl" d="M3.5 6.6v10.8c0 .6.6.9 1.1.6l7.4-5.2v4.6c0 .6.6.9 1.1.6l7.6-5.4c.4-.3.4-.9 0-1.2L13.1 6c-.5-.3-1.1 0-1.1.6v4.6L4.6 6c-.5-.3-1.1 0-1.1.6Z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Pomodoro timer collapsed -->
+          <div class="u459-v u459-cp" data-v="tc">
+            <svg class="u459-ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle class="fg" cx="12" cy="12" r="9"/></svg>
+            <b class="u459-tt u459-org" aria-hidden="true">25:00</b>
+          </div>
+
+          <!-- Pomodoro timer expanded -->
+          <div class="u459-v u459-xp" data-v="te">
+            <div class="u459-bs">
+              <button type="button" class="u459-cb is-org u459-pp is-paused" data-a="pause" aria-label="开始番茄钟">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-st" d="M8.5 6v12M15.5 6v12"/><path class="u459-fl" d="M8 5.6v12.8c0 .6.6.9 1.1.6l9.9-6.4c.5-.3.5-.9 0-1.2L9.1 5c-.5-.3-1.1 0-1.1.6Z"/></svg>
+              </button>
+              <button type="button" class="u459-cb is-gry" data-a="cancel" aria-label="重置番茄钟">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-st" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>
+              </button>
+            </div>
+            <div class="u459-tr" aria-hidden="true"><small id="isl-pomo-mode">专注</small><b class="u459-tt u459-org">25:00</b></div>
+          </div>
+
+          <!-- Unified Timer (Countdown + Stopwatch) collapsed -->
+          <div class="u459-v u459-cp" data-v="sc">
+            <svg class="u459-sw-icon" id="isl-sw-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="2.2"/>
+              <path d="M12 9.5v3.8l2.5 1.5M9.5 3h5M12 3v2.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+            <b class="u459-sw" id="isl-sw-mini" aria-hidden="true">15:00</b>
+          </div>
+
+          <!-- Unified Timer (Countdown + Stopwatch) expanded -->
+          <div class="u459-v u459-sx" data-v="se">
+            <div class="u459-sx-top">
+              <div class="u459-seg" role="tablist" aria-label="计时模式">
+                <button type="button" class="is-on" data-a="sw-mode-cd" role="tab" aria-selected="true">倒计时</button>
+                <button type="button" data-a="sw-mode-sw" role="tab" aria-selected="false">秒表</button>
+              </div>
+              <span class="u459-sx-meta" id="isl-sx-meta">拖动刻度调节</span>
+            </div>
+
+            <!-- Countdown Pane (Apple Watch / iOS tick ruler style) -->
+            <div class="u459-cd-pane" id="isl-cd-pane">
+              <div class="u459-ruler-wrap" id="isl-ruler" title="左右拖动或滚轮调节分钟">
+                <div class="u459-ruler-track" id="isl-ruler-track"></div>
+              </div>
+              <div class="u459-tri" aria-hidden="true"></div>
+              <div class="u459-sx-bot">
+                <div class="u459-sx-btns">
+                  <button type="button" class="u459-pill-btn is-cd" data-a="sw-toggle" id="isl-cd-btn">开始计时</button>
+                  <button type="button" class="u459-mini-reset" data-a="sw-reset" aria-label="重置倒计时" title="重置">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
+                <b class="u459-big-num u459-org" id="isl-cd-readout">15:00</b>
+              </div>
+            </div>
+
+            <!-- Stopwatch Pane (HH:MM.SS) -->
+            <div class="u459-sw-pane" id="isl-sw-pane" hidden>
+              <div class="u459-sw-hero">
+                <b class="u459-big-num u459-grn" id="isl-sw-readout">00:00:00.00</b>
+              </div>
+              <div class="u459-sx-bot">
+                <div class="u459-sx-btns">
+                  <button type="button" class="u459-pill-btn is-sw" data-a="sw-toggle" id="isl-sw-btn">开始计时</button>
+                  <button type="button" class="u459-mini-pill" data-a="sw-sec" id="isl-sw-sec">归零</button>
+                </div>
+                <span class="u459-sw-badge" id="isl-sw-badge">0 次计次</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- To-Do collapsed -->
+          <div class="u459-v u459-cp" data-v="dc">
+            <span class="u459-av" aria-hidden="true">✓</span>
+            <b class="u459-td-badge" id="isl-todo-badge" aria-hidden="true">0 待办</b>
+          </div>
+
+          <!-- To-Do expanded -->
+          <div class="u459-v u459-xp" data-v="de">
+            <div class="u459-who">
+              <span class="u459-av is-lg" aria-hidden="true">✓</span>
+              <span class="u459-wt">
+                <small id="isl-todo-sub">待办清单</small>
+                <b id="isl-todo-top">暂无待办</b>
+              </span>
+            </div>
+            <div class="u459-bs">
+              <button type="button" class="u459-cb is-grn" data-a="todo-done" aria-label="完成当前待办">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-st" d="M6 12.5l4.2 4.2L18 8.5"/></svg>
+              </button>
+              <button type="button" class="u459-cb is-gry" data-a="todo-open" aria-label="打开待办面板">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-st" d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="u459-sub" id="isl-sub" aria-hidden="true" tabindex="-1"></button>
+      </div>
+      <p class="u459-live" role="status"></p>
+    </div>
+    <script type="module" src="/assets/island.js?v=145"></script>
+  </body>
+</html>

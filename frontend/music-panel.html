@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MeowKeys · 音乐面板</title>
+    <link rel="stylesheet" href="/assets/apple-theme.css?v=111" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        font-family: var(--apple-font);
+        color: var(--apple-ink);
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+      .af-shell {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        border-radius: var(--radius-lg);
+        background: var(--af-accent-tint);
+        backdrop-filter: saturate(180%) blur(20px);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        border: 1px solid var(--af-accent-border);
+        box-shadow: none;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        transition: border-color 300ms ease, background 300ms ease;
+      }
+      .af-ambient {
+        position: absolute;
+        inset: -24px;
+        background-size: cover;
+        background-position: center;
+        filter: blur(42px) opacity(0.16) saturate(1.2);
+        pointer-events: none;
+        z-index: 0;
+      }
+      .af-inner {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 14px 16px;
+        gap: 10px;
+      }
+      .af-top {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        cursor: grab;
+      }
+      .af-top:active {
+        cursor: grabbing;
+      }
+      .af-cover {
+        position: relative;
+        width: 72px;
+        height: 72px;
+        border-radius: 10px;
+        background: rgba(29, 29, 31, 0.85);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        overflow: hidden;
+        flex-shrink: 0;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        box-shadow: var(--apple-shadow-product);
+        cursor: pointer;
+        transition: transform 160ms ease, box-shadow 160ms ease;
+      }
+      .af-cover:hover {
+        transform: scale(1.03);
+      }
+      .af-cover:active {
+        transform: scale(0.95);
+      }
+      .af-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .af-cover-hint {
+        position: absolute;
+        inset: 0;
+        background: rgba(29, 29, 31, 0.42);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        transition: opacity 150ms ease;
+        pointer-events: none;
+      }
+      .af-cover:hover .af-cover-hint {
+        opacity: 1;
+      }
+      .af-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .af-title-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .af-title {
+        flex: 1;
+        min-width: 0;
+        font-family: var(--apple-font-display);
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        color: var(--apple-ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .af-sub {
+        font-size: 12.5px;
+        font-weight: 400;
+        color: var(--apple-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .af-source {
+        font-size: 11px;
+        color: var(--apple-subtle);
+        font-weight: 400;
+        margin-top: 2px;
+      }
+      .af-close {
+        border: none;
+        background: var(--af-accent-soft);
+        color: var(--apple-ink);
+        border-radius: 50%;
+        width: 26px;
+        height: 26px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 150ms ease, transform 120ms ease;
+      }
+      .af-close:hover {
+        background: rgba(var(--af-accent-rgb, 0, 102, 204), 0.24);
+      }
+      .af-close:active {
+        transform: scale(0.95);
+      }
+      /* Progress bar with circular thumb */
+      .af-seek-wrap {
+        padding: 4px 0 0;
+      }
+      .af-seek-track {
+        position: relative;
+        height: 4px;
+        border-radius: var(--radius-pill);
+        background: var(--af-accent-soft);
+        cursor: pointer;
+        transition: height 120ms ease, background-color 300ms ease;
+      }
+      .af-seek-track::before {
+        content: '';
+        position: absolute;
+        inset: -7px 0;
+      }
+      .af-seek-track:hover {
+        height: 5.5px;
+      }
+      .af-seek-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--af-accent);
+        border-radius: var(--radius-pill);
+        transition: width 140ms linear, background-color 300ms ease;
+      }
+      .af-seek-thumb {
+        position: absolute;
+        top: 50%;
+        left: 0%;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--af-accent);
+        border: 2px solid #ffffff;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        transition: left 140ms linear, background-color 300ms ease;
+      }
+      .af-times {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+        color: var(--apple-muted);
+        margin-top: 5px;
+      }
+      /* Unified Full-Width Waveform + Hover Gesture Hint */
+      .af-transport {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0;
+        padding: 0;
+        margin-top: -8px;
+        min-width: 0;
+      }
+      .af-gesture-hint {
+        margin-top: -12px;
+        padding: 1px 14px;
+        font-size: 10.5px;
+        font-weight: 400;
+        color: var(--apple-subtle);
+        letter-spacing: -0.01em;
+        opacity: 0;
+        transition: opacity 180ms ease;
+        cursor: default;
+      }
+      .af-gesture-hint:hover {
+        opacity: 1;
+      }
+      /* Symmetric center-mirrored spectrum */
+      .af-wave {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3.5px;
+        width: 100%;
+        flex: none;
+        height: 34px;
+        padding: 0 2px;
+        overflow: hidden;
+        border-radius: 0;
+        background: transparent;
+        border: none;
+      }
+      .af-wave-bar {
+        width: 2.5px;
+        min-width: 2px;
+        flex: 1 1 2.5px;
+        max-width: 2.5px;
+        height: 5px;
+        border-radius: 99px;
+        background: var(--af-accent);
+        opacity: 0.88;
+        transition: height 80ms ease-out, opacity 150ms ease, background-color 300ms ease;
+      }
+      /* Sub-card for lyrics & volume */
+      .af-subcard {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 2px 12px 0;
+        margin-top: -2px;
+        gap: 4px;
+        min-height: 0;
+      }
+
+      .af-lyrics {
+        position: relative;
+        flex: 1;
+        min-height: 20px;
+        max-height: 102px;
+        margin: auto 0;
+        overflow: hidden;
+        text-align: center;
+        mask-image: linear-gradient(transparent, black 12%, black 88%, transparent);
+      }
+      .af-lrc-track {
+        position: absolute;
+        top: 50%;
+        width: 100%;
+        height: 33.333333%;
+        transform: translateY(-50%);
+      }
+      .af-lrc-row {
+        height: 100%;
+        display: grid;
+        align-items: center;
+        min-width: 0;
+        font-family: "Microsoft YaHei", "微软雅黑", sans-serif;
+        font-size: 20px;
+        line-height: 1.2;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        color: var(--apple-subtle);
+        opacity: .72;
+        transform: scale(.69);
+      }
+      .af-lrc-row span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .af-lrc-row.active {
+        color: color-mix(in srgb, var(--af-accent) 26%, var(--apple-ink));
+        opacity: 1;
+        transform: scale(1);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .af-lrc-track.scrolling, .af-lrc-track.scrolling .af-lrc-row {
+          transition: transform 400ms cubic-bezier(.22,.75,.25,1), opacity 300ms ease, color 300ms ease;
+        }
+      }
+      @media (max-height: 410px) {
+        .af-inner { gap: 5px; padding-block: 6px; }
+        .af-subcard { padding-block: 1px 0; gap: 4px; }
+      }
+      select {
+        background: rgba(255, 255, 255, 0.85);
+        color: var(--apple-ink);
+        border: 1px solid var(--apple-hairline);
+        border-radius: var(--radius-sm);
+        padding: 3px 8px;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 400;
+      }
+      select option {
+        background: #ffffff;
+        color: #1d1d1f;
+      }
+    </style>
+    <link rel="stylesheet" href="/assets/music-dial.css?v=112" />
+  </head>
+  <body>
+    <div class="af-shell" id="af-shell">
+      <div class="af-ambient" id="af-ambient"></div>
+      <div class="af-inner">
+        <div class="af-top" data-tauri-drag-region>
+          <div class="af-cover" id="af-cover" title="单击播放/暂停 · 滚轮切换上/下一首">
+            <span id="af-cover-glyph">♪</span>
+            <img id="af-cover-img" alt="" style="display:none;" />
+            <div class="af-cover-hint" id="af-cover-hint"></div>
+          </div>
+          <div class="af-meta" data-tauri-drag-region>
+            <div class="af-title-row" data-tauri-drag-region>
+              <div class="af-title" id="af-title" data-tauri-drag-region>等待播放</div>
+              <button class="af-close" id="btn-close" title="隐藏面板">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+              </button>
+            </div>
+            <div class="af-sub" id="af-sub" data-tauri-drag-region>请打开音乐软件（如酷狗、网易云、QQ音乐）</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;" data-tauri-drag-region>
+              <div class="af-source" id="af-source" data-tauri-drag-region>来源：酷狗音乐 / SMTC</div>
+              <select id="sess-select" style="display:none;"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="af-seek-wrap">
+          <div class="af-seek-track" id="seek-bar">
+            <div class="af-seek-fill" id="seek-fill"></div>
+            <div class="af-seek-thumb" id="seek-thumb"></div>
+          </div>
+          <div class="af-times">
+            <span id="t-pos">0:00</span>
+            <span id="t-dur">0:00</span>
+          </div>
+        </div>
+
+        <div class="af-transport" data-tauri-drag-region>
+          <div class="af-gesture-hint">封面单击播停 · 滚轮切歌</div>
+          <div class="af-wave" id="af-wave" data-tauri-drag-region>
+            <div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div><div class="af-wave-bar"></div>
+          </div>
+        </div>
+
+        <div class="af-subcard">
+          <div class="af-lyrics">
+            <div class="af-lrc-track" id="lrc-track"></div>
+          </div>
+          <div class="u463-pair">
+            <div class="u463">
+              <input hidden type="range" id="vol-slider" min="0" max="100" value="100" />
+              <div class="u463-dial">
+                <span class="u463-mm" aria-hidden="true"></span><span class="u463-mm" aria-hidden="true"></span>
+                <i class="u463-well"></i>
+                <div class="u463-kb" role="slider" tabindex="0" aria-label="当前系统音量">
+                  <i class="u463-kn"></i><i class="u463-lt"></i><i class="u463-cap"></i><i class="u463-ind"></i>
+                </div>
+              </div>
+              <div class="u463-ro">
+                <span>系统音量</span>
+                <b class="u463-v" id="vol-pct" aria-hidden="true"></b>
+              </div>
+            </div>
+            <div class="u463">
+              <input hidden type="range" id="bar-opacity-slider" min="20" max="90" step="1" value="58" />
+              <div class="u463-dial">
+                <span class="u463-mm" aria-hidden="true"></span><span class="u463-mm" aria-hidden="true"></span>
+                <i class="u463-well"></i>
+                <div class="u463-kb" role="slider" tabindex="0" aria-label="音乐栏背景不透明度">
+                  <i class="u463-kn"></i><i class="u463-lt"></i><i class="u463-cap"></i><i class="u463-ind"></i>
+                </div>
+              </div>
+              <div class="u463-ro">
+                
+                <span>音乐栏不透明度</span>
+                <b class="u463-v" id="bar-opacity-value" aria-hidden="true"></b>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/assets/music-panel.js?v=131"></script>
+  </body>
+</html>

@@ -1,0 +1,161 @@
+/* Lucian UX/UI Prompt #208 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#208 */
+.u208 {
+  position: fixed;
+  left: 248px;
+  bottom: 48px;
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: none;
+  font-family: var(--apple-font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  --u208-glass: rgba(39, 39, 41, 0.78);
+  --u208-glass-line: rgba(255, 255, 255, 0.14);
+  --u208-shadow: rgba(0, 0, 0, 0.28);
+  --u208-pill-hover: rgba(255, 255, 255, 0.16);
+  --u208-fg: #ffffff;
+  --u208-dot: rgba(255, 255, 255, 0.92);
+  --u208-focus: #ffffff;
+}
+
+.u208.theme-light {
+  --u208-glass: rgba(245, 245, 247, 0.84);
+  --u208-glass-line: rgba(0, 0, 0, 0.09);
+  --u208-shadow: rgba(0, 0, 0, 0.12);
+  --u208-pill-hover: rgba(0, 0, 0, 0.08);
+  --u208-fg: var(--apple-ink, #1d1d1f);
+  --u208-dot: #1d1d1f;
+  --u208-focus: var(--apple-primary, #0066cc);
+}
+
+.u208.theme-dark {
+  --u208-glass: rgba(39, 39, 41, 0.78);
+  --u208-glass-line: rgba(255, 255, 255, 0.14);
+  --u208-shadow: rgba(0, 0, 0, 0.28);
+  --u208-pill-hover: rgba(255, 255, 255, 0.16);
+  --u208-fg: #ffffff;
+  --u208-dot: rgba(255, 255, 255, 0.92);
+  --u208-focus: #ffffff;
+}
+
+.u208 *,
+.u208 *::before,
+.u208 *::after {
+  box-sizing: border-box;
+}
+
+.u208-dk {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  background: var(--u208-glass);
+  border: 1px solid var(--u208-glass-line);
+  box-shadow: 0 4px 16px var(--u208-shadow);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  transition: background 250ms ease, border-color 250ms ease, box-shadow 250ms ease;
+}
+
+/* Native 1:1 rasterized at peak magnification (32px tall, 15.5px font) and downscaled at rest */
+.u208-a {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--u208-fg);
+  font-family: var(--apple-font);
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transform-origin: center center;
+  scale: var(--s, 0.7407);
+  translate: 0 calc(var(--lift, 0px) * -1);
+  margin-inline: calc((var(--s, 0.7407) - 1) * var(--bw, 60px) * 0.5);
+  will-change: scale, translate;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.u208-a:hover,
+.u208-a:focus-visible {
+  background: var(--u208-pill-hover);
+}
+
+.u208-a.is-hop {
+  animation: u208-hop 0.9s cubic-bezier(0.3, 0.6, 0.4, 1) 1;
+}
+
+@keyframes u208-hop {
+  30% {
+    transform: translateY(-9px);
+  }
+  55% {
+    transform: translateY(0);
+  }
+  72% {
+    transform: translateY(-3px);
+  }
+}
+
+.u208-a:focus-visible {
+  outline: 2px solid var(--u208-focus);
+  outline-offset: 2px;
+}
+
+#hud-pomo-pill {
+  padding: 0 15px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+
+#hud-pomo-pill .hud-flip-track {
+  display: inline-grid;
+  place-items: center;
+  height: 32px;
+  min-width: max-content;
+  overflow: hidden;
+}
+
+#hud-pomo-pill .hud-flip-page {
+  grid-area: 1 / 1;
+  height: 32px;
+  line-height: 32px;
+  padding: 0 2px;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+}
+
+#hud-pomo-pill .hud-flip-page.is-inactive {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.u208-tip {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u208-a.is-hop {
+    animation: none;
+  }
+  #hud-pomo-pill .hud-flip-track,
+  .u208-a {
+    transition-duration: 0.001ms !important;
+  }
+}
