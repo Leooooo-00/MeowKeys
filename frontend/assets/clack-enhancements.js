@@ -65,6 +65,7 @@ const LRC_ROW_H = 26;
 let lastBgIsLight = false;
 let lastBarCoverWheelAt = 0;
 let volLockUntil = 0;
+let wakeOverlayLoop = null;
 
 // Proactive 2-sentence speech bubble state
 const PROACTIVE_LINES = [
@@ -436,6 +437,7 @@ function broadcastPomoState() {
 }
 
 function setPomodoroRunning(running) {
+  const wasRunning = pomoState.running;
   if (running) {
     pomoState.deadlineMs = Date.now() + Math.max(0, pomoState.remainingSec) * 1000;
     pomoState.running = true;
@@ -448,6 +450,30 @@ function setPomodoroRunning(running) {
   }
   document.getElementById('hud-pomo-pill')?.classList.toggle('is-run', pomoState.running);
   broadcastPomoState();
+  if (running && !wasRunning) {
+    const mins = Math.max(1, Math.ceil(pomoState.remainingSec / 60));
+    playChime(CHIME_PRESETS.start);
+    if (pomoState.mode === 'work') {
+      showToast(`🍅 专注开始（${mins} 分钟），加油！`);
+      void showProactiveBubble([`开始专注啦（${mins} 分钟）~`, '小猫会安静陪着你一起冲！']);
+      emitIslandAlert({
+        icon: '🍅',
+        title: `开始专注 · ${mins} 分钟`,
+        subtitle: '保持节奏，小猫陪着一起冲~',
+        accent: 'orange',
+        durationMs: 4200,
+      });
+    } else {
+      showToast(`☕ 休息开始（${mins} 分钟），放松一下~`);
+      emitIslandAlert({
+        icon: '☕',
+        title: `开始休息 · ${mins} 分钟`,
+        subtitle: '活动一下肩膀、看看远方吧~',
+        accent: 'green',
+        durationMs: 4200,
+      });
+    }
+  }
 }
 
 function resetPomodoro() {
@@ -472,6 +498,58 @@ function showToast(msg) {
   el.classList.add('show');
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+const CHIME_PRESETS = {
+  start: [
+    [523.25, 0, 0.14, 0.08],
+    [659.25, 0.11, 0.22, 0.09],
+  ],
+  workDone: [
+    [587.33, 0, 0.15, 0.1],
+    [783.99, 0.13, 0.15, 0.1],
+    [1046.5, 0.26, 0.36, 0.11],
+    [783.99, 0.56, 0.14, 0.08],
+    [1046.5, 0.68, 0.38, 0.1],
+  ],
+  breakDone: [
+    [523.25, 0, 0.14, 0.09],
+    [659.25, 0.12, 0.14, 0.09],
+    [783.99, 0.24, 0.32, 0.1],
+  ],
+};
+
+function playChime(steps) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    customAudioCtx ||= new Ctx();
+    if (customAudioCtx.state === 'suspended') {
+      void customAudioCtx.resume();
+    }
+    const now = customAudioCtx.currentTime;
+    for (const [freq, offset, dur, vol] of steps) {
+      const osc = customAudioCtx.createOscillator();
+      const gain = customAudioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t0 = now + offset;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+      osc.connect(gain);
+      gain.connect(customAudioCtx.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function emitIslandAlert(alert) {
+  if (!isTauri) return;
+  void invokeCmd('notify_island_alert', { alert });
 }
 
 function playBeep(freq = 660, duration = 0.14) {
@@ -557,6 +635,7 @@ function triggerFeedFish() {
       life: 1.0,
     });
   }
+  wakeOverlayLoop?.();
 }
 
 function triggerCombo(text) {
@@ -571,6 +650,7 @@ function triggerCombo(text) {
       life: 1.0,
     });
   }
+  wakeOverlayLoop?.();
 }
 
 function handleInputFrame(frame) {
@@ -854,8 +934,12 @@ function drawOverlayLoop(fxCanvas) {
   const ctx = fxCanvas.getContext('2d');
   if (!ctx) return;
   let canvasDirty = true;
+  let idleTimer = 0;
+  let rafId = 0;
 
   const render = () => {
+    rafId = 0;
+    idleTimer = 0;
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.004, (now - lastNodAt) / 1000));
     lastNodAt = now;
@@ -893,7 +977,7 @@ function drawOverlayLoop(fxCanvas) {
         ctx.clearRect(0, 0, 564, 480);
         canvasDirty = false;
       }
-      setTimeout(render, 120);
+      idleTimer = setTimeout(render, 350);
       return;
     }
 
@@ -975,10 +1059,19 @@ function drawOverlayLoop(fxCanvas) {
       ctx.restore();
     }
 
-    requestAnimationFrame(render);
+    rafId = requestAnimationFrame(render);
   };
 
-  requestAnimationFrame(render);
+  wakeOverlayLoop = () => {
+    if (rafId) return;
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = 0;
+    }
+    rafId = requestAnimationFrame(render);
+  };
+
+  rafId = requestAnimationFrame(render);
 }
 
 async function initEnhancements() {
@@ -1302,25 +1395,57 @@ async function initEnhancements() {
     }
   });
 
-  setInterval(() => {
-    if (music.running) updateMusicBar();
-  }, 100);
+  let musicBarTimer = 0;
+  const syncMusicBarTimer = () => {
+    const active = Boolean(music.running && music.isPlaying);
+    if (active && !musicBarTimer) {
+      musicBarTimer = setInterval(() => {
+        if (music.running && music.isPlaying) updateMusicBar();
+      }, 100);
+    } else if (!active && musicBarTimer) {
+      clearInterval(musicBarTimer);
+      musicBarTimer = 0;
+    }
+  };
 
   setInterval(() => {
     if (pomoState.running) {
       pomoState.remainingSec = Math.max(0, Math.ceil(((pomoState.deadlineMs ?? Date.now()) - Date.now()) / 1000));
       if (pomoState.remainingSec === 0) {
-        playBeep(880, 0.25);
         if (pomoState.mode === 'work') {
           pomoState.mode = 'break';
           pomoState.remainingSec = cfg.pomodoroBreakMin * 60;
           pomoState.deadlineMs = Date.now() + pomoState.remainingSec * 1000;
-          showToast('🎉 专注结束！起来休息一下吧~');
+          playChime(CHIME_PRESETS.workDone);
+          showToast(`🎉 专注结束！进入 ${cfg.pomodoroBreakMin} 分钟休息~`);
+          void showProactiveBubble([
+            '专注时间到啦！辛苦喵~',
+            `休息 ${cfg.pomodoroBreakMin} 分钟，起来喝口水吧！`,
+          ]);
+          emitIslandAlert({
+            icon: '🎉',
+            title: '专注时间到！',
+            subtitle: `进入 ${cfg.pomodoroBreakMin} 分钟休息，起来活动一下吧`,
+            accent: 'green',
+            durationMs: 7000,
+          });
         } else {
           pomoState.mode = 'work';
           pomoState.remainingSec = cfg.pomodoroWorkMin * 60;
           pomoState.deadlineMs = Date.now() + pomoState.remainingSec * 1000;
-          showToast('💪 休息结束，开始新一轮专注！');
+          playChime(CHIME_PRESETS.breakDone);
+          showToast(`💪 休息结束，开始新一轮 ${cfg.pomodoroWorkMin} 分钟专注！`);
+          void showProactiveBubble([
+            '休息结束啦~',
+            `新一轮 ${cfg.pomodoroWorkMin} 分钟专注开始！`,
+          ]);
+          emitIslandAlert({
+            icon: '🍅',
+            title: '休息结束 · 开始专注',
+            subtitle: `新一轮 ${cfg.pomodoroWorkMin} 分钟专注已启动`,
+            accent: 'orange',
+            durationMs: 6500,
+          });
         }
       }
     }
@@ -1353,8 +1478,15 @@ async function initEnhancements() {
           stopwatchState.running = false;
           stopwatchState.deadlineMs = null;
           stopwatchState.countdownRemainingSec = stopwatchState.countdownTotalSec;
-          playBeep(880, 0.25);
+          playChime(CHIME_PRESETS.workDone);
           showToast('⏱️ 倒计时结束啦！');
+          emitIslandAlert({
+            icon: '⏱️',
+            title: '倒计时结束！',
+            subtitle: '设定的倒计时已经到时间啦',
+            accent: 'orange',
+            durationMs: 6500,
+          });
         }
       }
       broadcastStopwatchState();
@@ -1398,6 +1530,8 @@ async function initEnhancements() {
         void fetchLyricsForTrack(next.title, next.artist);
       }
       updateMusicBar();
+      syncMusicBarTimer();
+      if (music.running && music.isPlaying) wakeOverlayLoop?.();
     });
     await listenEvt('pet-music-cover', (payload) => {
       const pKey = typeof payload === 'object' && payload !== null ? payload.key || '' : '';

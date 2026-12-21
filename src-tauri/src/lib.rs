@@ -17,7 +17,7 @@ use stats::{default_stats_path, DailyStats, StatsTracker};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 
@@ -55,7 +55,9 @@ pub struct AppSharedState {
     pub enrich_request: Mutex<Option<(String, String, bool)>>,
     pub enrich_busy: AtomicBool,
     pub media_cmds: Arc<Mutex<VecDeque<String>>>,
+    pub media_cv: Arc<Condvar>,
     pub audio_cmds: Arc<Mutex<VecDeque<String>>>,
+    pub enrich_cv: Arc<Condvar>,
     pub hotkeys: Arc<Mutex<VecDeque<&'static str>>>,
     pub pet_hidden: Mutex<bool>,
     pub fullscreen_hidden: AtomicBool,
@@ -75,6 +77,7 @@ pub struct AppSharedState {
     pub hit_regions: Mutex<Vec<HitRegion>>,
     pub input: Arc<Mutex<InputAggregator>>,
     pub last_heartbeat_ms: AtomicU64,
+    pub pending_island_alert: Mutex<Option<serde_json::Value>>,
 }
 
 pub(crate) fn lock_or_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -382,6 +385,35 @@ fn set_island_size(state: State<'_, AppSharedState>, width: f64, height: f64) {
 }
 
 #[tauri::command]
+fn notify_island_alert(app: AppHandle, state: State<'_, AppSharedState>, alert: serde_json::Value) {
+    if let Some(win) = app.get_webview_window("island") {
+        let _ = win.show();
+        let _ = app.emit_to("island", "pet-island-alert", &alert);
+    } else {
+        *lock_or_recover(&state.pending_island_alert) = Some(alert);
+        tray::sync_dynamic_island(&app, true);
+    }
+}
+
+#[tauri::command]
+fn take_pending_island_alert(state: State<'_, AppSharedState>) -> serde_json::Value {
+    let alert = lock_or_recover(&state.pending_island_alert).take();
+    let temporary = !lock_or_recover(&state.enhancements).dynamic_island_enabled;
+    serde_json::json!({
+        "alert": alert,
+        "temporary": temporary,
+    })
+}
+
+#[tauri::command]
+fn dismiss_temp_island(app: AppHandle, state: State<'_, AppSharedState>) {
+    let permanent = lock_or_recover(&state.enhancements).dynamic_island_enabled;
+    if !permanent {
+        tray::sync_dynamic_island(&app, false);
+    }
+}
+
+#[tauri::command]
 fn get_pet_screen_side(state: State<'_, AppSharedState>) -> String {
     let wx = state.win_x.load(Ordering::Relaxed);
     let wy = state.win_y.load(Ordering::Relaxed);
@@ -438,12 +470,14 @@ fn get_current_lyrics(state: State<'_, AppSharedState>) -> LyricsPayload {
 #[tauri::command]
 fn media_control(state: State<'_, AppSharedState>, action: String) {
     lock_or_recover(&state.media_cmds).push_back(format!("ctrl:{action}"));
+    state.media_cv.notify_one();
 }
 
 #[tauri::command]
 fn media_seek(state: State<'_, AppSharedState>, position_ms: u64) {
     state.pending_seek_ms.store(position_ms, Ordering::Relaxed);
     lock_or_recover(&state.media_cmds).push_back(format!("seek:{position_ms}"));
+    state.media_cv.notify_one();
 }
 
 #[tauri::command]
@@ -662,7 +696,7 @@ pub fn run() {
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGS",
-            "--js-flags=--max-old-space-size=96 --disk-cache-size=4194304 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationGuideModelDownloading,OptimizationHintsFetching,MediaRouter",
+            "--js-flags=--max-old-space-size=48 --disk-cache-size=2097152 --renderer-process-limit=2 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationGuideModelDownloading,OptimizationHintsFetching,MediaRouter",
         );
     }
 
@@ -696,7 +730,9 @@ pub fn run() {
         enrich_request: Mutex::new(None),
         enrich_busy: AtomicBool::new(false),
         media_cmds: Arc::new(Mutex::new(VecDeque::new())),
+        media_cv: Arc::new(Condvar::new()),
         audio_cmds: Arc::new(Mutex::new(VecDeque::new())),
+        enrich_cv: Arc::new(Condvar::new()),
         hotkeys,
         pet_hidden: Mutex::new(false),
         fullscreen_hidden: AtomicBool::new(false),
@@ -716,6 +752,7 @@ pub fn run() {
         hit_regions: Mutex::new(Vec::new()),
         input,
         last_heartbeat_ms: AtomicU64::new(current_ms()),
+        pending_island_alert: Mutex::new(None),
     };
 
     tauri::Builder::default()
@@ -780,6 +817,9 @@ pub fn run() {
             open_todo_panel,
             hide_todo_panel,
             set_island_size,
+            notify_island_alert,
+            take_pending_island_alert,
+            dismiss_temp_island,
             get_pet_screen_side,
             trigger_proactive_bubble,
             ai_chat_complete,
@@ -906,6 +946,7 @@ pub fn run() {
                                     enrich_retries = 0;
                                     *lock_or_recover(&state.enrich_request) =
                                         Some((s.title.clone(), s.artist.clone(), true));
+                                    state.enrich_cv.notify_one();
                                 } else if !s.title.is_empty()
                                     && enrich_retries < 3
                                     && now_ms.saturating_sub(last_enrich_at_ms) >= 3500
@@ -931,19 +972,33 @@ pub fn run() {
                                                 s.artist.clone(),
                                                 missing_cover,
                                             ));
+                                            state.enrich_cv.notify_one();
                                         }
                                     }
                                 }
                             } else {
-                                // Window-title fallback mode: still sample KuGou timeline if running
-                                let playing = lock_or_recover(&state.music_state).is_playing;
-                                if let Some(pos) = kugou_tl.read_position_ms(playing, now_ms) {
-                                    state.kugou_pos_ms.store(pos, Ordering::Relaxed);
+                                // Window-title fallback mode: only probe KuGou timeline when a player is active
+                                let (running, playing) = {
+                                    let ms = lock_or_recover(&state.music_state);
+                                    (ms.running, ms.is_playing)
+                                };
+                                if running {
+                                    if let Some(pos) = kugou_tl.read_position_ms(playing, now_ms) {
+                                        state.kugou_pos_ms.store(pos, Ordering::Relaxed);
+                                    }
                                 }
                             }
 
+                            let delay = match &snap {
+                                Some(s) if s.is_playing => Duration::from_millis(150),
+                                Some(_) => Duration::from_millis(450),
+                                None => Duration::from_millis(1000),
+                            };
                             *lock_or_recover(&state.smtc_snapshot) = snap;
-                            std::thread::sleep(Duration::from_millis(100));
+                            let q = lock_or_recover(&state.media_cmds);
+                            if q.is_empty() {
+                                let _ = state.media_cv.wait_timeout(q, delay);
+                            }
                         }
                     }
                 })
@@ -960,8 +1015,14 @@ pub fn run() {
                         loop {
                             let req = {
                                 let state = enrich_handle.state::<AppSharedState>();
-                                let taken = lock_or_recover(&state.enrich_request).take();
-                                taken
+                                let mut guard = lock_or_recover(&state.enrich_request);
+                                while guard.is_none() {
+                                    guard = state
+                                        .enrich_cv
+                                        .wait(guard)
+                                        .unwrap_or_else(|e| e.into_inner());
+                                }
+                                guard.take()
                             };
                             if let Some((title, artist, need_cover)) = req {
                                 let state = enrich_handle.state::<AppSharedState>();
@@ -1060,17 +1121,15 @@ pub fn run() {
                                     );
                                 }
                             }
-                            std::thread::sleep(Duration::from_millis(150));
                         }
                     }
                 })
                 .ok();
 
-            // 30Hz lock-free emitter loop: zero blocking UI-thread calls
+            // Adaptive emitter loop (30Hz active, 12.5Hz idle): zero blocking UI-thread calls
             std::thread::Builder::new()
                 .name("pet-input-emitter".to_string())
                 .spawn(move || {
-                    let mut tick: u32 = 0;
                     let mut last_ignore_cursor: Option<bool> = None;
                     let mut last_emitted: Option<InputFrame> = None;
                     let mut last_music_emitted: Option<MusicState> = None;
@@ -1086,43 +1145,64 @@ pub fn run() {
                     let mut last_island_ignore: Option<bool> = None;
                     let mut auto_swap_elapsed_sec: u32 = 0;
                     let mut last_auto_swap_breed = String::new();
+                    let mut last_stats_sig: Option<(u64, u64, u32, u32)> = None;
+                    let mut cached_vol: (f32, bool) = (1.0, false);
+                    let mut vol_initialized = false;
+                    let mut force_luma = true;
+                    let mut last_activity_ms: u64 = current_ms();
+                    let mut last_500ms: u64 = 0;
+                    let mut last_1s: u64 = 0;
+                    let mut last_2s: u64 = 0;
+                    let mut last_3s: u64 = 0;
+                    let mut last_15s: u64 = current_ms();
+                    let mut last_input_emit_ms: u64 = 0;
+                    let mut last_keep_vis_ms: u64 = 0;
+                    let mut last_peak_emit_ms: u64 = 0;
                     #[cfg(windows)]
                     let mut audio_ctrl = platform::AudioController::new();
 
                     loop {
-                        std::thread::sleep(Duration::from_millis(33));
-                        tick = tick.wrapping_add(1);
+                        let idle = current_ms().saturating_sub(last_activity_ms) >= 2500;
+                        std::thread::sleep(Duration::from_millis(if idle { 80 } else { 33 }));
                         let now = current_ms();
+                        let due_500 = now.saturating_sub(last_500ms) >= 500;
+                        let due_1s = now.saturating_sub(last_1s) >= 1000;
+                        let due_2s = now.saturating_sub(last_2s) >= 2000;
+                        let due_3s = now.saturating_sub(last_3s) >= 3000;
+                        let due_15s = now.saturating_sub(last_15s) >= 15000;
 
                         let state = handle.state::<AppSharedState>();
 
                         // Magnetic screen-edge snap after drag release
-                        if state.snap_pending.load(Ordering::Relaxed)
-                            && !platform::is_vk_down(0x01)
-                            && now.saturating_sub(state.last_moved_ms.load(Ordering::Relaxed)) >= 80
-                        {
-                            state.snap_pending.store(false, Ordering::Relaxed);
-                            let wx = state.win_x.load(Ordering::Relaxed);
-                            let wy = state.win_y.load(Ordering::Relaxed);
-                            let (pw, ph, insets, threshold) = physical_window_metrics(
-                                state.win_scale_x100.load(Ordering::Relaxed),
-                            );
-                            let (sx, sy) =
-                                platform::snap_window_position(wx, wy, pw, ph, insets, threshold);
-                            if (sx, sy) != (wx, wy) {
-                                state.win_x.store(sx, Ordering::Relaxed);
-                                state.win_y.store(sy, Ordering::Relaxed);
-                                state.settings_dirty.store(true, Ordering::Relaxed);
-                                if let Some(win) = handle.get_webview_window("main") {
-                                    let _ =
-                                        win.set_position(Position::Physical(PhysicalPosition {
-                                            x: sx,
-                                            y: sy,
-                                        }));
+                        if state.snap_pending.load(Ordering::Relaxed) {
+                            last_activity_ms = now;
+                            if !platform::is_vk_down(0x01)
+                                && now.saturating_sub(state.last_moved_ms.load(Ordering::Relaxed))
+                                    >= 80
+                            {
+                                state.snap_pending.store(false, Ordering::Relaxed);
+                                force_luma = true;
+                                let wx = state.win_x.load(Ordering::Relaxed);
+                                let wy = state.win_y.load(Ordering::Relaxed);
+                                let (pw, ph, insets, threshold) = physical_window_metrics(
+                                    state.win_scale_x100.load(Ordering::Relaxed),
+                                );
+                                let (sx, sy) = platform::snap_window_position(
+                                    wx, wy, pw, ph, insets, threshold,
+                                );
+                                if (sx, sy) != (wx, wy) {
+                                    state.win_x.store(sx, Ordering::Relaxed);
+                                    state.win_y.store(sy, Ordering::Relaxed);
+                                    state.settings_dirty.store(true, Ordering::Relaxed);
+                                    if let Some(win) = handle.get_webview_window("main") {
+                                        let _ = win.set_position(Position::Physical(
+                                            PhysicalPosition { x: sx, y: sy },
+                                        ));
+                                    }
                                 }
+                                let side = platform::pet_away_from_edge_side(sx, sy, pw, ph);
+                                let _ = handle.emit_to("main", "pet-screen-side", side);
                             }
-                            let side = platform::pet_away_from_edge_side(sx, sy, pw, ph);
-                            let _ = handle.emit_to("main", "pet-screen-side", side);
                         }
 
                         // Drain queued global hotkeys
@@ -1131,20 +1211,11 @@ pub fn run() {
                             q.drain(..).collect()
                         };
                         for act in pending_hotkeys {
+                            last_activity_ms = now;
                             tray::handle_menu_action(&handle, act);
                         }
 
-                        let (
-                            paused,
-                            privacy_mode,
-                            click_through,
-                            always_on_top,
-                            hide_fs,
-                            targets,
-                            breed,
-                            auto_swap,
-                            auto_swap_minutes,
-                        ) = {
+                        let (paused, privacy_mode, click_through, always_on_top, hide_fs) = {
                             let s = lock_or_recover(&state.settings);
                             (
                                 s.paused,
@@ -1152,15 +1223,11 @@ pub fn run() {
                                 s.click_through,
                                 s.always_on_top,
                                 s.hide_in_fullscreen,
-                                s.fullscreen_targets.clone(),
-                                s.breed.clone(),
-                                s.auto_swap,
-                                s.auto_swap_minutes,
                             )
                         };
 
                         // Check password field every ~500ms (skipping own process)
-                        let sys_priv = if tick % 15 == 0 {
+                        let sys_priv = if due_500 {
                             Some(platform::is_focused_password_field())
                         } else {
                             None
@@ -1176,7 +1243,7 @@ pub fn run() {
                             (agg.snapshot(paused, privacy_mode, now), rel)
                         };
 
-                        // Only emit when state changed or every ~500ms keepalive
+                        // Only emit when state changed or every ~2s keepalive
                         let changed = match &last_emitted {
                             None => true,
                             Some(prev) => {
@@ -1191,13 +1258,20 @@ pub fn run() {
                                     || prev.caps_lock != frame.caps_lock
                             }
                         };
-                        if changed || tick % 15 == 0 {
+                        if changed {
+                            last_activity_ms = now;
+                        }
+                        if changed || now.saturating_sub(last_input_emit_ms) >= 2000 {
+                            last_input_emit_ms = now;
                             let _ = handle.emit_to("main", "pet-input", &frame);
                             last_emitted = Some(frame);
                         }
 
                         // Dynamic HitRegion click-through when not forced & panel closed
                         let panel_open = state.panel_open.load(Ordering::Relaxed);
+                        if panel_open {
+                            last_activity_ms = now;
+                        }
                         let music_running = lock_or_recover(&state.music_state).running;
                         let show_top_bar = lock_or_recover(&state.enhancements).show_top_music_bar;
                         let should_ignore = if click_through {
@@ -1255,7 +1329,8 @@ pub fn run() {
 
                         // Keep pet visible when user clicks Windows "Show Desktop" (Win+D),
                         // without stealing Z-order above visible Music / Control panels.
-                        if tick % 5 == 0 {
+                        if now.saturating_sub(last_keep_vis_ms) >= 180 {
+                            last_keep_vis_ms = now;
                             let user_hidden = *lock_or_recover(&state.pet_hidden);
                             let fs_hidden = state.fullscreen_hidden.load(Ordering::Relaxed);
                             let panel_focused = state.any_panel_focused();
@@ -1265,6 +1340,17 @@ pub fn run() {
                             }
                         }
 
+                        let has_smtc = lock_or_recover(&state.smtc_snapshot).is_some();
+                        if has_smtc {
+                            cached_fallback = None;
+                        } else if due_3s {
+                            #[cfg(windows)]
+                            {
+                                cached_fallback = platform::detect_music_player();
+                            }
+                        }
+                        let player_present = has_smtc || cached_fallback.is_some();
+
                         // Sample live Windows speaker audio peak & master volume + handle volume/mute cmds
                         #[cfg(windows)]
                         let (audio_peak, beat, vol_now, muted_now) = {
@@ -1272,6 +1358,7 @@ pub fn run() {
                                 let mut q = lock_or_recover(&state.audio_cmds);
                                 q.drain(..).collect()
                             };
+                            let had_cmds = !cmds.is_empty();
                             for cmd in cmds {
                                 if let Some(v_str) = cmd.strip_prefix("vol:") {
                                     if let Ok(v) = v_str.parse::<f32>() {
@@ -1281,9 +1368,16 @@ pub fn run() {
                                     audio_ctrl.toggle_mute();
                                 }
                             }
-                            let (p, b) = audio_ctrl.sample_peak();
-                            let (v, m) = audio_ctrl.get_volume_and_mute();
-                            (p, b, v, m)
+                            let (p, b) = if player_present {
+                                audio_ctrl.sample_peak()
+                            } else {
+                                (0.0, false)
+                            };
+                            if !vol_initialized || had_cmds || due_500 {
+                                cached_vol = audio_ctrl.get_volume_and_mute();
+                                vol_initialized = true;
+                            }
+                            (p, b, cached_vol.0, cached_vol.1)
                         };
                         #[cfg(not(windows))]
                         let (audio_peak, beat, vol_now, muted_now) = (0.0f32, false, 1.0f32, false);
@@ -1291,14 +1385,7 @@ pub fn run() {
                         if audio_peak > 0.008 {
                             last_audio_active_ms = now;
                         }
-                        if tick == 1 || tick % 30 == 0 {
-                            #[cfg(windows)]
-                            {
-                                cached_fallback = platform::detect_music_player();
-                            }
-                        }
 
-                        let has_smtc = lock_or_recover(&state.smtc_snapshot).is_some();
                         if !has_smtc {
                             if let Some((_src, title, artist)) = &cached_fallback {
                                 let fk = format!("{title}::{artist}");
@@ -1307,6 +1394,7 @@ pub fn run() {
                                     let mut er = lock_or_recover(&state.enrich_request);
                                     if er.is_none() {
                                         *er = Some((title.clone(), artist.clone(), true));
+                                        state.enrich_cv.notify_one();
                                     }
                                 }
                             }
@@ -1479,20 +1567,27 @@ pub fn run() {
                                     || prev.muted != music_snap.muted
                             }
                         };
+                        if music_snap.is_playing {
+                            last_activity_ms = now;
+                        }
                         let peak_active = music_snap.audio_peak > 0.005
                             || last_music_emitted
                                 .as_ref()
                                 .map(|p| p.audio_peak > 0.005)
                                 .unwrap_or(false);
-                        if music_struct_changed || (peak_active && tick % 3 == 0) {
+                        if music_struct_changed
+                            || (peak_active && now.saturating_sub(last_peak_emit_ms) >= 95)
+                        {
+                            last_peak_emit_ms = now;
                             let mut emit_snap = music_snap.clone();
                             emit_snap.cover_data_url = None;
                             let _ = handle.emit("pet-music", &emit_snap);
                             last_music_emitted = Some(emit_snap);
                         }
 
-                        // Every ~500ms: refresh WPM, emit stats, check fullscreen, sample bg luma
-                        if tick % 15 == 0 {
+                        // Every ~3s (or right after window snap): sample bg luma
+                        if force_luma || due_3s {
+                            force_luma = false;
                             let user_hidden = *lock_or_recover(&state.pet_hidden);
                             let fs_hidden = state.fullscreen_hidden.load(Ordering::Relaxed);
                             if !user_hidden && !fs_hidden {
@@ -1505,22 +1600,39 @@ pub fn run() {
                                     if last_bg_luma
                                         .map(|p| (p - luma).abs() > 0.03)
                                         .unwrap_or(true)
-                                        || tick % 60 == 0
                                     {
                                         last_bg_luma = Some(luma);
                                         let _ = handle.emit_to("main", "pet-bg-luma", luma);
                                     }
                                 }
                             }
+                        }
 
+                        // Every ~500ms: refresh WPM, deduplicated stats emit, check fullscreen
+                        if due_500 {
+                            last_500ms = now;
+                            let user_hidden = *lock_or_recover(&state.pet_hidden);
                             let stats_snap = {
                                 let mut st = lock_or_recover(&state.stats);
                                 st.refresh_wpm(now);
                                 st.data.clone()
                             };
-                            let _ = handle.emit("pet-stats", &stats_snap);
+                            let sig = (
+                                stats_snap.today_keys,
+                                stats_snap.today_clicks,
+                                stats_snap.current_wpm,
+                                stats_snap.peak_wpm,
+                            );
+                            if last_stats_sig != Some(sig)
+                                || handle.get_webview_window("enhancements").is_some()
+                            {
+                                last_stats_sig = Some(sig);
+                                let _ = handle.emit("pet-stats", &stats_snap);
+                            }
 
                             if !user_hidden && hide_fs {
+                                let targets =
+                                    lock_or_recover(&state.settings).fullscreen_targets.clone();
                                 let fs_now = platform::is_foreground_fullscreen(&targets);
                                 let was_fs =
                                     state.fullscreen_hidden.swap(fs_now, Ordering::Relaxed);
@@ -1535,7 +1647,12 @@ pub fn run() {
                         }
 
                         // Every ~1s: record active breed duty second & auto-swap timer
-                        if tick % 30 == 0 {
+                        if due_1s {
+                            last_1s = now;
+                            let (breed, auto_swap, auto_swap_minutes) = {
+                                let s = lock_or_recover(&state.settings);
+                                (s.breed.clone(), s.auto_swap, s.auto_swap_minutes)
+                            };
                             {
                                 let mut st = lock_or_recover(&state.stats);
                                 st.record_breed_second(&breed);
@@ -1557,17 +1674,25 @@ pub fn run() {
                         }
 
                         // Every ~2s: flush window position if moved
-                        if tick % 60 == 0 && state.settings_dirty.swap(false, Ordering::Relaxed) {
-                            let wx = state.win_x.load(Ordering::Relaxed);
-                            let wy = state.win_y.load(Ordering::Relaxed);
-                            let mut s = lock_or_recover(&state.settings);
-                            s.window_x = Some(wx);
-                            s.window_y = Some(wy);
-                            let _ = save_settings(&state.settings_path, &s);
+                        if due_2s {
+                            last_2s = now;
+                            if state.settings_dirty.swap(false, Ordering::Relaxed) {
+                                let wx = state.win_x.load(Ordering::Relaxed);
+                                let wy = state.win_y.load(Ordering::Relaxed);
+                                let mut s = lock_or_recover(&state.settings);
+                                s.window_x = Some(wx);
+                                s.window_y = Some(wy);
+                                let _ = save_settings(&state.settings_path, &s);
+                            }
+                        }
+
+                        if due_3s {
+                            last_3s = now;
                         }
 
                         // Every ~15s: persist stats to disk
-                        if tick % 450 == 0 {
+                        if due_15s {
+                            last_15s = now;
                             let _ = lock_or_recover(&state.stats).save();
                         }
                     }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MeowKeys · 灵动岛</title>
     <link rel="stylesheet" href="/assets/apple-theme.css?v=135" />
-    <link rel="stylesheet" href="/assets/island.css?v=145" />
+    <link rel="stylesheet" href="/assets/island.css?v=146" />
   </head>
   <body>
     <div class="u459">
@@ -142,11 +142,23 @@
               </button>
             </div>
           </div>
+
+          <!-- Alert pop-out banner (Pomodoro start/end, countdown end) -->
+          <div class="u459-v u459-al" data-v="al" role="status" aria-live="assertive">
+            <span class="u459-al-ic" id="isl-al-icon" aria-hidden="true">🍅</span>
+            <span class="u459-al-txt">
+              <b id="isl-al-title">开始专注</b>
+              <small id="isl-al-sub">25 分钟倒计时已启动</small>
+            </span>
+            <button type="button" class="u459-cb is-gry u459-al-close" data-a="alert-close" aria-label="关闭提示">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u459-st" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>
+            </button>
+          </div>
         </div>
         <button type="button" class="u459-sub" id="isl-sub" aria-hidden="true" tabindex="-1"></button>
       </div>
       <p class="u459-live" role="status"></p>
     </div>
-    <script type="module" src="/assets/island.js?v=145"></script>
+    <script type="module" src="/assets/island.js?v=147"></script>
   </body>
 </html>

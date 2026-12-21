@@ -567,7 +567,7 @@ async function renderWheelTab(body) {
   panel.innerHTML = `
     <label class="row">触发方式
       <select id="wheel-trigger">
-        <option value="mouse">鼠标左键 + 右键</option>
+        <option value="mouse">鼠标右键 + 左键（先按右键）</option>
         <option value="middle">鼠标中键</option>
         <option value="back">鼠标侧键 1（后退）</option>
         <option value="forward">鼠标侧键 2（前进）</option>
@@ -596,6 +596,7 @@ async function renderWheelTab(body) {
       <p id="wheel-instructions"></p>
       <p>移动鼠标高亮目标窗口，移回中心或按 Esc 取消。</p>
       <p>前台应用全屏时自动停用轮盘，退出全屏后恢复。</p>
+      <p>当以管理员权限运行的程序（如任务管理器、安装程序）在前台时，轮盘鼠标快捷键会自动暂停失效（如需在管理员窗口使用，可以管理员身份运行 MeowKeys）。</p>
       <p>轮盘包含当前窗口和最小化窗口。切换前台时，已列出的窗口保持原位。同一浏览器窗口的标签页合并显示。</p>
     </section>`);
   const trigger = panel.querySelector('#wheel-trigger');
@@ -605,7 +606,7 @@ async function renderWheelTab(body) {
     panel.querySelector('#wheel-keys').style.display = mouse ? 'none' : 'flex';
     const name = trigger.selectedOptions[0].textContent;
     body.querySelector('#wheel-instructions').textContent = trigger.value === 'mouse'
-      ? '先同时按住左右键，再移动鼠标。两键间隔不超过 180 毫秒，松开任一键切换。开始拖动后不会触发。'
+      ? '先按住鼠标右键，再按左键（间隔不超过 180 毫秒），移动鼠标选窗，松开任一键切换。左键单独使用完全不受影响。'
       : '按住' + name + '呼出轮盘，松开切换。' + (mouse ? '此键在非全屏时专用于轮盘。' : '');
     status.textContent = '';
   }

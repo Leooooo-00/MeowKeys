@@ -7,6 +7,12 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(not(test))]
+use windows_sys::Win32::{
+    Foundation::CloseHandle,
+    Security::TOKEN_QUERY,
+    System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+};
 use windows_sys::Win32::{
     Foundation::{BOOL, HWND, LPARAM, POINT},
     Graphics::{
@@ -26,13 +32,14 @@ static CAPTURE_STARTED: AtomicU32 = AtomicU32::new(0);
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 static DX: AtomicI32 = AtomicI32::new(0);
 static DY: AtomicI32 = AtomicI32::new(0);
+static MOUSE_BLOCKED: AtomicBool = AtomicBool::new(false);
+static PRESSED_STARTED: AtomicU32 = AtomicU32::new(0);
 pub(super) static HOOK_READY: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Action {
     Down,
     Up,
     Click,
-    Drag(i32, i32),
 }
 type Replay = (u8, Action, std::time::Instant);
 const OPEN_MOUSE: u32 = WM_APP + 1;
@@ -70,17 +77,68 @@ thread_local! { static TEST_FULLSCREEN: std::cell::Cell<bool> = const { std::cel
 fn fullscreen() -> bool {
     TEST_FULLSCREEN.get()
 }
+#[cfg(test)]
+fn mouse_blocked() -> bool {
+    TEST_FULLSCREEN.get()
+}
+#[cfg(test)]
+fn mouse_blocked_live() -> bool {
+    TEST_FULLSCREEN.get()
+}
 #[cfg(not(test))]
 fn fullscreen() -> bool {
     super::windows::is_foreground_fullscreen(&[])
+}
+#[cfg(not(test))]
+unsafe fn is_window_elevated(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if pid == 0 || pid == std::process::id() {
+        return false;
+    }
+    let proc_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if proc_handle.is_null() {
+        return true;
+    }
+    let mut token = null_mut();
+    let ok = OpenProcessToken(proc_handle, TOKEN_QUERY, &mut token);
+    CloseHandle(proc_handle);
+    if ok == 0 {
+        return true;
+    }
+    CloseHandle(token);
+    false
+}
+#[cfg(not(test))]
+fn mouse_blocked_live() -> bool {
+    if fullscreen() {
+        return true;
+    }
+    unsafe {
+        if is_window_elevated(GetForegroundWindow()) {
+            return true;
+        }
+        let mut pt = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut pt) != 0 {
+            let root = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+            if is_window_elevated(root) {
+                return true;
+            }
+        }
+    }
+    false
+}
+#[cfg(not(test))]
+fn mouse_blocked() -> bool {
+    MOUSE_BLOCKED.load(Ordering::Relaxed)
 }
 
 impl Pending {
     fn matches(self, pt: POINT, time: u32) -> bool {
         let age = time.wrapping_sub(self.time);
-        if self.button == 1 {
-            return age <= CLICK_DELAY_MS && self.start.x == pt.x && self.start.y == pt.y;
-        }
         age <= CLICK_DELAY_MS
             && (age < 55
                 || (self.start.x.abs_diff(pt.x) <= 14 && self.start.y.abs_diff(pt.y) <= 14))
@@ -137,7 +195,7 @@ pub(super) fn start_replay_worker() {
                 REPLAY_BUSY.store(true, Ordering::Release);
                 let sent = unsafe { dispatch_button(button, action) };
                 REPLAY_BUSY.store(false, Ordering::Release);
-                if matches!(action, Action::Down | Action::Drag(..)) && sent {
+                if action == Action::Down && sent {
                     held |= button;
                 }
             }
@@ -173,26 +231,6 @@ unsafe fn dispatch_button(button: u8, action: Action) -> bool {
             1
         }
         Action::Click => 2,
-        Action::Drag(x, y) => {
-            // Deliver the press at the original cursor position, followed by
-            // the intercepted first move, including on negative-origin monitors.
-            let normalize = |v: i32, origin: i32, span: i32| {
-                (((v as i64 - origin as i64) * 65536 + span as i64 / 2) / span.max(1) as i64)
-                    .clamp(0, 65535) as i32
-            };
-            pair[1] = input(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK);
-            pair[1].Anonymous.mi.dx = normalize(
-                x,
-                GetSystemMetrics(SM_XVIRTUALSCREEN),
-                GetSystemMetrics(SM_CXVIRTUALSCREEN),
-            );
-            pair[1].Anonymous.mi.dy = normalize(
-                y,
-                GetSystemMetrics(SM_YVIRTUALSCREEN),
-                GetSystemMetrics(SM_CYVIRTUALSCREEN),
-            );
-            2
-        }
     };
     let sent = SendInput(count, pair.as_ptr(), std::mem::size_of::<INPUT>() as i32);
     if count == 2 && sent == 1 {
@@ -221,7 +259,7 @@ unsafe extern "system" fn expire(_: HWND, _: u32, timer: usize, _: u32) {
     if let Some(first) = PENDING.get().filter(|p| p.timer == timer) {
         PENDING.set(None);
         KillTimer(null_mut(), timer);
-        if first.foreground == GetForegroundWindow() && !fullscreen() {
+        if first.foreground == GetForegroundWindow() && !mouse_blocked() {
             first.forward(false);
         } else {
             CONSUMED.set(first.button);
@@ -244,6 +282,7 @@ fn begin_capture() {
 }
 
 unsafe fn start_mouse(target: u32, buttons: u8) -> bool {
+    PRESSED_STARTED.store(ticks(), Ordering::Relaxed);
     PRESSED.store(true, Ordering::Release);
     if PostThreadMessageW(target, OPEN_MOUSE, 0, 0) != 0 {
         CONSUMED.set(buttons);
@@ -285,15 +324,22 @@ pub(super) unsafe fn mouse_input(msg: u32, event: &MSLLHOOKSTRUCT) -> bool {
         FORWARDED.set(FORWARDED.get() & !button);
         return queue_button(button, Action::Up);
     }
-    let consumed = CONSUMED.get();
+    let mut consumed = CONSUMED.get();
     if button != 0 && consumed & button != 0 {
         if !down {
             CONSUMED.set(consumed & !button);
             if TRIGGER.load(Ordering::Relaxed) & button != 0 {
                 PRESSED.store(false, Ordering::Release);
             }
+            return true;
         }
-        return true;
+        // A missed button-up must not permanently swallow subsequent clicks.
+        if !PRESSED.load(Ordering::Acquire) && !CAPTURING.load(Ordering::Acquire) {
+            consumed &= !button;
+            CONSUMED.set(consumed);
+        } else {
+            return true;
+        }
     }
     // Stop intercepting motion on the very first release, even while the
     // worker is still hiding the overlay or switching the target window.
@@ -301,9 +347,10 @@ pub(super) unsafe fn mouse_input(msg: u32, event: &MSLLHOOKSTRUCT) -> bool {
         && (MOUSE_TARGET.load(Ordering::Relaxed) == 0 || PRESSED.load(Ordering::Acquire))
     {
         // Release input even if the window thread stops responding.
-        if ticks().wrapping_sub(CAPTURE_STARTED.load(Ordering::Relaxed)) > 30000 {
+        if ticks().wrapping_sub(CAPTURE_STARTED.load(Ordering::Relaxed)) > 15000 {
             CAPTURING.store(false, Ordering::Release);
             PRESSED.store(false, Ordering::Release);
+            CONSUMED.set(0);
             return false;
         }
         if msg == WM_MOUSEMOVE {
@@ -325,11 +372,18 @@ pub(super) unsafe fn mouse_input(msg: u32, event: &MSLLHOOKSTRUCT) -> bool {
     let target = MOUSE_TARGET.load(Ordering::Acquire);
     let trigger = TRIGGER.load(Ordering::Relaxed);
     if PRESSED.load(Ordering::Acquire) {
-        if down {
-            CONSUMED.set(consumed | button);
-            return true;
+        if !CAPTURING.load(Ordering::Acquire)
+            && ticks().wrapping_sub(PRESSED_STARTED.load(Ordering::Relaxed)) > 1500
+        {
+            PRESSED.store(false, Ordering::Release);
+            CONSUMED.set(0);
+        } else {
+            if down {
+                CONSUMED.set(consumed | button);
+                return true;
+            }
+            return matches!(msg, WM_MOUSEWHEEL | WM_MOUSEHWHEEL);
         }
-        return matches!(msg, WM_MOUSEWHEEL | WM_MOUSEHWHEEL);
     }
     if let Some(first) = PENDING.get() {
         let close = first.matches(event.pt, event.time);
@@ -339,7 +393,7 @@ pub(super) unsafe fn mouse_input(msg: u32, event: &MSLLHOOKSTRUCT) -> bool {
         PENDING.set(None);
         KillTimer(null_mut(), first.timer);
         let released = button == first.button && !down;
-        if first.foreground != GetForegroundWindow() || fullscreen() {
+        if first.foreground != GetForegroundWindow() || mouse_blocked() {
             if !released {
                 CONSUMED.set(first.button);
             }
@@ -349,25 +403,18 @@ pub(super) unsafe fn mouse_input(msg: u32, event: &MSLLHOOKSTRUCT) -> bool {
             && trigger == 3
             && event.time.wrapping_sub(first.time) <= CLICK_DELAY_MS
             && down
-            && (button | first.button) == 3
+            && button == 1
             && start_mouse(target, 3)
         {
             return true;
         }
-        if msg == WM_MOUSEMOVE && first.button == 1 {
-            if queue_button(1, Action::Drag(event.pt.x, event.pt.y)) {
-                FORWARDED.set(FORWARDED.get() | 1);
-                return true;
-            }
-            return false;
-        }
         first.forward(released);
         return released;
     }
-    if target == 0 || !down || consumed != 0 || trigger & button == 0 || fullscreen() {
+    if target == 0 || !down || consumed != 0 || trigger & button == 0 || mouse_blocked() {
         return false;
     }
-    if trigger == 3 && replay_stalled() {
+    if trigger == 3 && (button != 2 || replay_stalled()) {
         return false;
     }
     if previous & !button != 0 {
@@ -463,7 +510,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, "wheel", WebviewUrl::App("wheel.html".into()))
         .title("MeowKeys · 窗口切换")
         .inner_size(480., 480.)
-        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .visible(false)
         .focused(false)
         .focusable(false)
@@ -536,6 +582,7 @@ unsafe fn run(window: WebviewWindow) {
     let timer = SetTimer(null_mut(), 0, 150, None);
     let mut suspended = false;
     let mut slots = Vec::new();
+    MOUSE_BLOCKED.store(mouse_blocked_live(), Ordering::Relaxed);
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
         match msg.message {
             OPEN_MOUSE => {
@@ -545,17 +592,20 @@ unsafe fn run(window: WebviewWindow) {
                 CAPTURING.store(false, Ordering::Release);
                 PRESSED.store(false, Ordering::Release);
             }
-            WM_TIMER if !cfg.mouse => {
-                let blocked = fullscreen();
-                if blocked && registered {
-                    UnregisterHotKey(null_mut(), id);
-                    registered = false;
-                    suspended = true;
-                } else if !blocked && suspended {
-                    registered =
-                        RegisterHotKey(null_mut(), id, cfg.mods | MOD_NOREPEAT, cfg.key) != 0;
-                    suspended = false;
-                    *service.status.lock().unwrap() = (cfg, registered);
+            WM_TIMER => {
+                let blocked = mouse_blocked_live();
+                MOUSE_BLOCKED.store(blocked, Ordering::Relaxed);
+                if !cfg.mouse {
+                    if blocked && registered {
+                        UnregisterHotKey(null_mut(), id);
+                        registered = false;
+                        suspended = true;
+                    } else if !blocked && suspended {
+                        registered =
+                            RegisterHotKey(null_mut(), id, cfg.mods | MOD_NOREPEAT, cfg.key) != 0;
+                        suspended = false;
+                        *service.status.lock().unwrap() = (cfg, registered);
+                    }
                 }
             }
             WM_HOTKEY if registered && msg.wParam == id as usize && cfg.held() && !fullscreen() => {
@@ -1036,7 +1086,7 @@ mod tests {
         assert!(cfg.mouse);
         assert_eq!(cfg.limit, 10);
         let press = Pending {
-            button: 1,
+            button: 2,
             start: POINT { x: 50, y: -100 },
             foreground: null_mut(),
             time: 42,
@@ -1044,7 +1094,7 @@ mod tests {
         };
         assert!(press.matches(press.start, 42 + CLICK_DELAY_MS));
         assert!(!press.matches(press.start, 43 + CLICK_DELAY_MS));
-        assert!(!press.matches(POINT { x: 51, y: -100 }, 43));
+        assert!(press.matches(POINT { x: 55, y: -100 }, 43));
         assert!(!press.matches(POINT { x: 90, y: -100 }, 135));
     }
     #[test]
@@ -1055,44 +1105,55 @@ mod tests {
             PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
             MOUSE_TARGET.store(GetCurrentThreadId(), Ordering::Release);
             for _ in 0..100 {
-                for (first, second, release, last) in [
-                    (WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONUP),
-                    (WM_RBUTTONDOWN, WM_LBUTTONDOWN, WM_RBUTTONUP, WM_LBUTTONUP),
-                ] {
-                    let mut event: MSLLHOOKSTRUCT = std::mem::zeroed();
-                    assert!(mouse_input(first, &event));
-                    assert!(!Config::default().held());
-                    event.time += 35;
-                    if first == WM_RBUTTONDOWN {
-                        event.pt.x += 12;
-                    }
-                    assert!(!mouse_input(WM_MOUSEMOVE, &event));
-                    event.time += 70;
-                    assert!(mouse_input(second, &event));
-                    assert!(Config::default().held());
-                    assert_ne!(
-                        PeekMessageW(&mut msg, null_mut(), OPEN_MOUSE, OPEN_MOUSE, PM_REMOVE),
-                        0
-                    );
-                    assert_eq!(msg.message, OPEN_MOUSE);
-                    assert!(!mouse_input(WM_MOUSEMOVE, &event));
-                    begin_capture();
-                    assert!(mouse_input(WM_MOUSEMOVE, &event));
-                    assert!(mouse_input(WM_MOUSEWHEEL, &event));
-                    assert!(mouse_input(release, &event));
-                    assert!(!Config::default().held());
-                    assert!(!mouse_input(WM_MOUSEMOVE, &event));
-                    CAPTURING.store(false, Ordering::Release);
-                    assert!(mouse_input(last, &event));
-                    assert_eq!(CONSUMED.get(), 0);
-                    assert_eq!(
-                        PeekMessageW(&mut msg, null_mut(), OPEN_MOUSE, OPEN_MOUSE, PM_REMOVE),
-                        0
-                    );
-                }
+                // Standalone left-click is never intercepted under Route 1.
+                let left: MSLLHOOKSTRUCT = std::mem::zeroed();
+                assert!(!mouse_input(WM_LBUTTONDOWN, &left));
+                assert!(PENDING.get().is_none());
+                assert!(!mouse_input(WM_LBUTTONUP, &left));
+
+                // Right-then-left rocker gesture opens the wheel and consumes both releases.
+                let mut event: MSLLHOOKSTRUCT = std::mem::zeroed();
+                assert!(mouse_input(WM_RBUTTONDOWN, &event));
+                assert!(!Config::default().held());
+                event.time += 35;
+                event.pt.x += 12;
+                assert!(!mouse_input(WM_MOUSEMOVE, &event));
+                event.time += 70;
+                assert!(mouse_input(WM_LBUTTONDOWN, &event));
+                assert!(Config::default().held());
+                assert_ne!(
+                    PeekMessageW(&mut msg, null_mut(), OPEN_MOUSE, OPEN_MOUSE, PM_REMOVE),
+                    0
+                );
+                assert_eq!(msg.message, OPEN_MOUSE);
+                assert!(!mouse_input(WM_MOUSEMOVE, &event));
+                begin_capture();
+                assert!(mouse_input(WM_MOUSEMOVE, &event));
+                assert!(mouse_input(WM_MOUSEWHEEL, &event));
+                assert!(mouse_input(WM_RBUTTONUP, &event));
+                assert!(!Config::default().held());
+                assert!(!mouse_input(WM_MOUSEMOVE, &event));
+                CAPTURING.store(false, Ordering::Release);
+                assert!(mouse_input(WM_LBUTTONUP, &event));
+                assert_eq!(CONSUMED.get(), 0);
+                assert_eq!(
+                    PeekMessageW(&mut msg, null_mut(), OPEN_MOUSE, OPEN_MOUSE, PM_REMOVE),
+                    0
+                );
             }
+            // Missed button-up recovery: stale CONSUMED bit must not swallow new clicks.
+            CONSUMED.set(2);
+            PRESSED.store(false, Ordering::Release);
+            CAPTURING.store(false, Ordering::Release);
+            let recover: MSLLHOOKSTRUCT = std::mem::zeroed();
+            assert!(mouse_input(WM_RBUTTONDOWN, &recover));
+            assert!(PENDING.get().is_some());
+            PENDING.set(None);
+            HELD.set(0);
+            CONSUMED.set(0);
+
             for (trigger, down, up, data) in [
-                (3, WM_LBUTTONDOWN, WM_LBUTTONUP, 0),
+                (3, WM_RBUTTONDOWN, WM_RBUTTONUP, 0),
                 (4, WM_MBUTTONDOWN, WM_MBUTTONUP, 0),
                 (8, WM_XBUTTONDOWN, WM_XBUTTONUP, 1 << 16),
                 (16, WM_XBUTTONDOWN, WM_XBUTTONUP, 2 << 16),
@@ -1102,11 +1163,11 @@ mod tests {
                 event.mouseData = data;
                 TEST_FULLSCREEN.set(true);
                 assert!(!mouse_input(down, &event));
-                assert!(!mouse_input(WM_RBUTTONDOWN, &event));
+                assert!(!mouse_input(WM_LBUTTONDOWN, &event));
                 assert!(!mouse_input(WM_MOUSEMOVE, &event));
                 assert!(!mouse_input(WM_MOUSEWHEEL, &event));
                 assert!(!mouse_input(up, &event));
-                assert!(!mouse_input(WM_RBUTTONUP, &event));
+                assert!(!mouse_input(WM_LBUTTONUP, &event));
                 assert!(PENDING.get().is_none());
                 assert!(!CAPTURING.load(Ordering::Acquire));
                 TEST_FULLSCREEN.set(false);
@@ -1132,7 +1193,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             REPLAY_QUEUE.with(|q| q.set(tx).unwrap());
             let first = Pending {
-                button: 1,
+                button: 2,
                 start: POINT { x: 100, y: 100 },
                 time: 20,
                 timer: 0,
@@ -1140,23 +1201,11 @@ mod tests {
             };
             first.forward(true);
             first.forward(false);
-            let mut event: MSLLHOOKSTRUCT = std::mem::zeroed();
-            assert!(mouse_input(WM_LBUTTONUP, &event));
+            let event: MSLLHOOKSTRUCT = std::mem::zeroed();
+            assert!(mouse_input(WM_RBUTTONUP, &event));
             for action in [Action::Click, Action::Down, Action::Up] {
                 assert_eq!(rx.try_recv().unwrap().1, action);
             }
-            // A one-pixel move after 1 ms must start a drag, even if released
-            // before the worker has processed the initial mouse press.
-            PENDING.set(Some(first));
-            HELD.set(1);
-            event.time = 21;
-            event.pt = POINT { x: 101, y: 100 };
-            assert!(mouse_input(WM_MOUSEMOVE, &event));
-            assert!(PENDING.get().is_none());
-            assert_eq!(rx.try_recv().unwrap().1, Action::Drag(101, 100));
-            assert!(!mouse_input(WM_MOUSEMOVE, &event));
-            assert!(mouse_input(WM_LBUTTONUP, &event));
-            assert_eq!(rx.try_recv().unwrap().1, Action::Up);
             assert_eq!(FORWARDED.get(), 0);
             assert!(rx.try_recv().is_err());
         }

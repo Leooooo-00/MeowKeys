@@ -9,6 +9,7 @@ const SIZE = {
   te: [316, 84, 42],
   se: [316, 156, 38],
   de: [316, 84, 42],
+  al: [328, 84, 42],
 };
 
 const root = document.querySelector('.u459');
@@ -28,6 +29,10 @@ const rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let act = 0;
 let ex = false;
 let collapseTimer = 0;
+let activeAlert = null;
+let alertTimer = 0;
+let tempDismissTimer = 0;
+let isTempIsland = false;
 
 let music = {
   running: false,
@@ -133,12 +138,16 @@ function getLivePosMs() {
 }
 
 function key() {
+  if (activeAlert) return 'al';
   const a = ACT[act];
   const prefix = a === 'music' ? 'm' : a === 'timer' ? 't' : a === 'stopwatch' ? 's' : 'd';
   return prefix + (ex ? 'e' : 'c');
 }
 
 function label() {
+  if (activeAlert) {
+    return `${activeAlert.title || '提醒'}：${activeAlert.subtitle || ''}`;
+  }
   const a = ACT[act];
   const base =
     a === 'music'
@@ -310,7 +319,7 @@ function paintTodo() {
 }
 
 function getSecondaryActivity() {
-  if (ex) return null;
+  if (ex || activeAlert) return null;
   const active = [];
   if (music.running && music.isPlaying) active.push('music');
   if (pomo.running) active.push('timer');
@@ -402,27 +411,64 @@ function paintAll() {
 
 function render(announce) {
   const k = key();
-  const sz = ex ? SIZE[k] : SIZE.c;
+  const sz = activeAlert ? SIZE.al : ex ? SIZE[k] : SIZE.c;
   const sec = getSecondaryActivity();
 
   clearTimeout(collapseTimer);
-  if (ex) {
+  if (activeAlert || ex) {
     void invokeCmd('set_island_size', { width: sz[0], height: sz[1] });
   } else {
     const hitW = sec ? 316 : sz[0];
     collapseTimer = setTimeout(() => {
-      if (!ex) void invokeCmd('set_island_size', { width: hitW, height: sz[1] });
+      if (!ex && !activeAlert) void invokeCmd('set_island_size', { width: hitW, height: sz[1] });
     }, rm ? 0 : 350);
   }
 
+  isl.classList.toggle('is-alert-orange', Boolean(activeAlert && activeAlert.accent !== 'green'));
+  isl.classList.toggle('is-alert-green', Boolean(activeAlert && activeAlert.accent === 'green'));
   layers.forEach((l) => l.classList.toggle('is-on', l.dataset.v === k));
   isl.style.width = `${sz[0]}px`;
   isl.style.height = `${sz[1]}px`;
   isl.style.borderRadius = `${sz[2]}px`;
-  tap.setAttribute('aria-expanded', ex ? 'true' : 'false');
+  tap.setAttribute('aria-expanded', ex || activeAlert ? 'true' : 'false');
   tap.setAttribute('aria-label', label());
   paintSecondary();
   if (announce) live.textContent = label();
+}
+
+function showAlert(payload, temporary = false) {
+  clearTimeout(alertTimer);
+  clearTimeout(tempDismissTimer);
+  if (temporary) isTempIsland = true;
+  activeAlert = payload;
+  const ic = q('#isl-al-icon');
+  const tt = q('#isl-al-title');
+  const sb = q('#isl-al-sub');
+  if (ic) ic.textContent = payload.icon || '🍅';
+  if (tt) tt.textContent = payload.title || 'MeowKeys 提醒';
+  if (sb) sb.textContent = payload.subtitle || '';
+  render(true);
+  nudge(1);
+  const ms = Math.max(2500, Math.min(15000, Number(payload.durationMs) || 5500));
+  alertTimer = setTimeout(() => dismissAlert(false), ms);
+}
+
+function dismissAlert(openTimer = false) {
+  if (!activeAlert) return;
+  clearTimeout(alertTimer);
+  clearTimeout(tempDismissTimer);
+  activeAlert = null;
+  if (isTempIsland && !openTimer) {
+    ex = false;
+    render(false);
+    tempDismissTimer = setTimeout(() => {
+      if (!activeAlert) void invokeCmd('dismiss_temp_island');
+    }, rm ? 0 : 340);
+    return;
+  }
+  act = ACT.indexOf('timer');
+  ex = Boolean(openTimer);
+  render(true);
 }
 
 function setEx(v) {
@@ -468,6 +514,7 @@ const ACTIONS = {
     paintTodo();
   },
   'todo-open': () => void invokeCmd('open_todo_panel'),
+  'alert-close': () => dismissAlert(false),
 };
 
 root.addEventListener('click', (e) => {
@@ -492,6 +539,10 @@ isl.addEventListener('click', (e) => {
   if (e.target.closest('.u459-v button, #isl-seek, #isl-ruler')) return;
   if (swiped) {
     swiped = false;
+    return;
+  }
+  if (activeAlert) {
+    dismissAlert(!isTempIsland);
     return;
   }
   setEx(!ex);
@@ -641,20 +692,35 @@ window.addEventListener('storage', (e) => {
   }
 });
 
+let musicTickTimer = 0;
+let swTickTimer = 0;
+function syncIslandTimers() {
+  const wantMusic = Boolean(music.running && music.isPlaying);
+  if (wantMusic && !musicTickTimer) {
+    musicTickTimer = setInterval(() => {
+      if (music.running && music.isPlaying) paintMusic();
+    }, 500);
+  } else if (!wantMusic && musicTickTimer) {
+    clearInterval(musicTickTimer);
+    musicTickTimer = 0;
+  }
+  const wantSw = Boolean(stopwatch.running && stopwatch.mode === 'stopwatch');
+  if (wantSw && !swTickTimer) {
+    swTickTimer = setInterval(() => {
+      if (stopwatch.running && stopwatch.mode === 'stopwatch') paintStopwatch();
+    }, 40);
+  } else if (!wantSw && swTickTimer) {
+    clearInterval(swTickTimer);
+    swTickTimer = 0;
+  }
+}
+
 async function init() {
   isl.style.transition = 'none';
   paintAll();
   render(false);
   void isl.offsetWidth;
   isl.style.transition = '';
-
-  setInterval(() => {
-    if (music.running && music.isPlaying) paintMusic();
-  }, 500);
-
-  setInterval(() => {
-    if (stopwatch.running && stopwatch.mode === 'stopwatch') paintStopwatch();
-  }, 40);
 
   if (!isTauri) return;
 
@@ -687,6 +753,7 @@ async function init() {
     music = { ...music, ...next, coverDataUrl };
     paintMusic();
     paintSecondary();
+    syncIslandTimers();
   });
 
   await listenEvt('pet-music-cover', (payload) => {
@@ -724,6 +791,7 @@ async function init() {
     swAnchorMs = Number(next.elapsedMs ?? (next.elapsedSec || 0) * 1000);
     swAnchorAt = performance.now();
     paintStopwatch();
+    syncIslandTimers();
     if (!wasRunning && stopwatch.running && ACT[act] !== 'stopwatch') {
       act = ACT.indexOf('stopwatch');
       ex = false;
@@ -732,7 +800,21 @@ async function init() {
     }
   });
 
+  await listenEvt('pet-island-alert', (payload) => {
+    if (payload) showAlert(payload, false);
+  });
+
   await emitEvt('pet-pomo-sync-req', true);
+
+  try {
+    const pending = await invokeCmd('take_pending_island_alert');
+    if (pending?.alert) {
+      showAlert(pending.alert, Boolean(pending.temporary));
+    }
+  } catch {
+    // ignore
+  }
+  syncIslandTimers();
 }
 
 void init();

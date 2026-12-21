@@ -8,7 +8,7 @@
 
 这边敲键盘、点鼠标，它就同步跟着敲；放歌的时候，它就跟着节奏点头；干活累了，它还会悄悄冒泡提醒喝水休息。
 
-[![最新版本](https://img.shields.io/badge/版本-v1.0.5-blue.svg)](https://github.com/Leooooo-00/MeowKeys/releases)
+[![最新版本](https://img.shields.io/badge/版本-v1.0.6-blue.svg)](https://github.com/Leooooo-00/MeowKeys/releases)
 [![系统支持](https://img.shields.io/badge/系统-Windows%2010%2F11-0078D6.svg)](https://github.com/Leooooo-00/MeowKeys/releases)
 [![GitHub 下载](https://img.shields.io/badge/GitHub-下载安装包-181717.svg?logo=github)](https://github.com/Leooooo-00/MeowKeys/releases)
 [![Gitee 下载](https://img.shields.io/badge/Gitee-国内下载-C71D23.svg?logo=gitee)](https://gitee.com/chenyu_li/meowkeys/releases)
@@ -60,8 +60,9 @@
 
 ### 4. 一堆顺手的办公 / 摸鱼小工具
 - **窗口切换轮盘（强烈推荐试试！）**：
-  - 平时开的窗口太多来回 `Alt + Tab` 很烦？直接**同时按住鼠标左键 + 右键，然后轻轻一划**，就能呼出一个液态玻璃轮盘，光标指到哪个窗口松手就切过去，退回圆心或按 `Esc` 取消。
+  - 平时开的窗口太多来回 `Alt + Tab` 很烦？直接**先按住鼠标右键，再按左键轻轻一划**，就能呼出一个液态玻璃轮盘，光标指到哪个窗口松手就切过去，退回圆心或按 `Esc` 取消。
   - 不习惯左右键的话，去控制面板「窗口切换」里可以改成鼠标中键、侧键或者键盘快捷键；打游戏/全屏看电影时它会自动暂停，不会误触。
+  - 注：当以管理员权限运行的程序（比如任务管理器、安装程序）在前台时，轮盘快捷键会暂时失效，避免影响正常点击。
 - **番茄钟 & 喝水提醒**：点小猫底部的番茄图标就能开始专注倒计时，专注时长、休息时长、喝水提醒间隔都能随便改，就算电脑中途休眠，醒来时间也依然准。
 - **待办清单**：小猫下方点「待办」，随手记一下今天要干的活，做完划掉超解压。
 - **打工统计**：打开控制面板「打工统计」，看看今天一共敲了多少次键盘、点了多少下鼠标、实时手速和最高手速是多少，还有哪只猫陪着加班最久。
@@ -90,7 +91,7 @@
 | `Ctrl + Alt + N` | 马上换下一只猫值班 |
 | `Ctrl + Alt + C` | 显示 / 隐藏桌宠 |
 | `Ctrl + Alt + T` | 开启 / 关闭鼠标完全穿透 |
-| `鼠标左键 + 右键` | 按住并滑动，呼出窗口切换轮盘（可在设置里改键） |
+| `鼠标右键 + 左键` | 先按住右键再按左键并滑动，呼出窗口切换轮盘（可在设置里改键） |
 
 ---
 
